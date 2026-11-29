@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useCarritoStore } from '@/stores/carrito'
 import { get, post } from '@/shared/api/cliente'
 import { formatearPrecio } from '@/shared/utils/formato'
+import type { RespuestaPago } from '@/shared/api/tipos'
 import BotonBase from '@/shared/components/BotonBase.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
@@ -32,12 +33,6 @@ interface RespuestaCotizacion {
 interface RespuestaPedido {
   id: number
   estado: string
-}
-
-interface RespuestaPago {
-  pago_id: number
-  pedido_id: number
-  checkout_url: string
 }
 
 const router = useRouter()
