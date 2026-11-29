@@ -199,7 +199,7 @@ onMounted(cargar)
 }
 
 .badge--exito {
-  background: #e6f4ea;
+  background: var(--color-suave);
   color: var(--color-whatsapp);
 }
 

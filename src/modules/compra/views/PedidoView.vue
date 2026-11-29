@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { get } from '@/shared/api/cliente'
+import { get, post, ErrorApi } from '@/shared/api/cliente'
 import { formatearPrecio } from '@/shared/utils/formato'
 import { useCarritoStore } from '@/stores/carrito'
+import type { RespuestaPago } from '@/shared/api/tipos'
+import { MENSAJE_PEDIDO_YA_PAGADO } from '@/shared/api/tipos'
 import BotonBase from '@/shared/components/BotonBase.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
@@ -58,6 +60,8 @@ const carrito = useCarritoStore()
 const cargando = ref(true)
 const error = ref<unknown>(null)
 const pedido = ref<Pedido | null>(null)
+const pagando = ref(false)
+const errorPago = ref<unknown>(null)
 
 const pagoQuery = computed(() => {
   const valor = route.query.pago
@@ -130,6 +134,23 @@ async function cargar() {
   }
 }
 
+async function reintentarPago() {
+  if (pagando.value) return
+  pagando.value = true
+  errorPago.value = null
+  try {
+    const pago = await post<RespuestaPago>(`/pedidos/${props.id}/pago`)
+    window.location.href = pago.checkout_url
+  } catch (err) {
+    if (err instanceof ErrorApi && err.mensaje === MENSAJE_PEDIDO_YA_PAGADO) {
+      await cargar()
+    } else {
+      errorPago.value = err
+    }
+    pagando.value = false
+  }
+}
+
 onMounted(cargar)
 </script>
 
@@ -167,7 +188,8 @@ onMounted(cargar)
 
       <!-- Reintentar pago -->
       <div v-if="pedido.estado === 'pendiente_pago'" class="pedido-detalle__accion-pago">
-        <BotonBase variante="comprar" :to="{ name: 'checkout' }">
+        <MensajeError v-if="errorPago" :error="errorPago" />
+        <BotonBase variante="comprar" :cargando="pagando" @click="reintentarPago">
           Reintentar pago
         </BotonBase>
       </div>
@@ -278,7 +300,7 @@ onMounted(cargar)
 }
 
 .banner--exito {
-  background: #e6f4ea;
+  background: var(--color-suave);
   color: var(--color-whatsapp);
 }
 
@@ -330,7 +352,7 @@ onMounted(cargar)
 }
 
 .badge--exito {
-  background: #e6f4ea;
+  background: var(--color-suave);
   color: var(--color-whatsapp);
 }
 
