@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSesionStore } from '@/stores/sesion'
 import BotonBase from '@/shared/components/BotonBase.vue'
@@ -7,12 +7,13 @@ import MensajeError from '@/shared/components/MensajeError.vue'
 import TarjetaAuth from '../components/TarjetaAuth.vue'
 import CampoAuth from '../components/CampoAuth.vue'
 import { destinoTrasSesion } from '@/shared/utils/navegacion'
-import { EMAIL_VALIDO, consultaDeRegreso } from '../validacion'
+import { EMAIL_VALIDO, consultaDeRegreso, enfocarPrimerError } from '../validacion'
 
 const sesion = useSesionStore()
 const route = useRoute()
 const router = useRouter()
 
+const formulario = useTemplateRef<HTMLFormElement>('formulario')
 const datos = reactive({ email: '', password: '' })
 const errores = reactive({ email: '', password: '' })
 const errorApi = ref<unknown>(null)
@@ -32,12 +33,17 @@ function validar(): boolean {
 }
 
 async function entrar() {
+  if (enviando.value) return
   errorApi.value = null
-  if (!validar() || enviando.value) return
+  if (!validar()) {
+    void enfocarPrimerError(formulario.value)
+    return
+  }
 
   enviando.value = true
   try {
     await sesion.login({ email: datos.email.trim(), password: datos.password })
+    // admin → Administración, artesano → Mi taller, comprador → catálogo (o ?regreso=)
     await router.replace(destinoTrasSesion(sesion.usuario, route.query.regreso))
   } catch (error) {
     // 401 "Email o contraseña incorrectos", 403 "La cuenta está desactivada", sin conexión…
@@ -50,14 +56,17 @@ async function entrar() {
 
 <template>
   <TarjetaAuth titulo="Entrar" subtitulo="Ingresa con tu correo y contraseña.">
-    <form novalidate @submit.prevent="entrar">
+    <form ref="formulario" novalidate @submit.prevent="entrar">
       <CampoAuth
         v-model="datos.email"
         etiqueta="Correo electrónico"
         tipo="email"
         autocomplete="email"
+        autocapitalize="off"
+        spellcheck="false"
         placeholder="tucorreo@ejemplo.com"
         :error="errores.email"
+        @input="errores.email = ''"
       />
       <CampoAuth
         v-model="datos.password"
@@ -65,6 +74,7 @@ async function entrar() {
         tipo="password"
         autocomplete="current-password"
         :error="errores.password"
+        @input="errores.password = ''"
       />
 
       <MensajeError v-if="errorApi" :error="errorApi" />
