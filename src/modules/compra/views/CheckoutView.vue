@@ -2,12 +2,22 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCarritoStore } from '@/stores/carrito'
-import { get, post } from '@/shared/api/cliente'
+import { ErrorApi, get, post } from '@/shared/api/cliente'
 import { formatearPrecio } from '@/shared/utils/formato'
 import type { RespuestaPago } from '@/shared/api/tipos'
 import BotonBase from '@/shared/components/BotonBase.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
+
+interface DatosCodigoPostal {
+  cp: string
+  estado: string
+  ciudad: string
+  municipio: string
+  colonias: string[]
+}
+
+const OTRA_COLONIA = '__otra__'
 
 interface OpcionEntrega {
   id: number
@@ -52,6 +62,84 @@ const direccion = ref({
   entidad_federativa: '',
   cp: '',
 })
+
+const consultandoCp = ref(false)
+const avisoCp = ref('')
+const coloniasCp = ref<string[]>([])
+const coloniaElegida = ref('')
+let ultimoCpConsultado = ''
+const autollenado = { estado: '', ciudad: '' }
+
+function quitarAutollenado() {
+  if (autollenado.estado && direccion.value.entidad_federativa === autollenado.estado) {
+    direccion.value.entidad_federativa = ''
+  }
+  if (autollenado.ciudad && direccion.value.ciudad === autollenado.ciudad) {
+    direccion.value.ciudad = ''
+  }
+  autollenado.estado = ''
+  autollenado.ciudad = ''
+}
+
+async function consultarCodigoPostal(cp: string) {
+  ultimoCpConsultado = cp
+  consultandoCp.value = true
+  avisoCp.value = ''
+  try {
+    const datos = await get<DatosCodigoPostal>(`/envios/codigo-postal/${cp}`)
+    if (ultimoCpConsultado !== cp) return
+    direccion.value.entidad_federativa = datos.estado
+    direccion.value.ciudad = datos.ciudad || datos.municipio
+    autollenado.estado = direccion.value.entidad_federativa
+    autollenado.ciudad = direccion.value.ciudad
+    coloniasCp.value = datos.colonias
+    const actual = direccion.value.colonia.trim()
+    if (actual && datos.colonias.includes(actual)) {
+      coloniaElegida.value = actual
+    } else if (datos.colonias.length === 1) {
+      coloniaElegida.value = datos.colonias[0] ?? ''
+      direccion.value.colonia = coloniaElegida.value
+    } else if (actual) {
+      coloniaElegida.value = OTRA_COLONIA
+    } else {
+      coloniaElegida.value = ''
+    }
+  } catch (err) {
+    if (ultimoCpConsultado !== cp) return
+    quitarAutollenado()
+    if (coloniasCp.value.length && coloniaElegida.value !== OTRA_COLONIA) direccion.value.colonia = ''
+    coloniasCp.value = []
+    coloniaElegida.value = ''
+    avisoCp.value =
+      err instanceof ErrorApi && err.status === 404
+        ? 'Código postal no encontrado'
+        : 'No se pudo consultar el código postal. Escribe los datos a mano.'
+  } finally {
+    if (ultimoCpConsultado === cp) consultandoCp.value = false
+  }
+}
+
+function elegirColonia() {
+  direccion.value.colonia = coloniaElegida.value === OTRA_COLONIA ? '' : coloniaElegida.value
+}
+
+watch(
+  () => direccion.value.cp,
+  (cp) => {
+    const limpio = cp.trim()
+    if (/^\d{5}$/.test(limpio)) {
+      if (limpio !== ultimoCpConsultado) void consultarCodigoPostal(limpio)
+      return
+    }
+    ultimoCpConsultado = ''
+    consultandoCp.value = false
+    avisoCp.value = ''
+    quitarAutollenado()
+    if (coloniasCp.value.length && coloniaElegida.value !== OTRA_COLONIA) direccion.value.colonia = ''
+    coloniasCp.value = []
+    coloniaElegida.value = ''
+  },
+)
 
 const cotizando = ref(false)
 const errorCotizacion = ref<unknown>(null)
@@ -272,9 +360,32 @@ async function confirmarPedido() {
             <label for="calle" class="campo__etiqueta">Calle y número</label>
             <input id="calle" v-model="direccion.calle" type="text" class="campo__input" />
           </div>
-          <div class="campo">
+          <div class="campo campo--colonia">
             <label for="colonia" class="campo__etiqueta">Colonia</label>
-            <input id="colonia" v-model="direccion.colonia" type="text" class="campo__input" />
+            <template v-if="coloniasCp.length">
+              <select
+                id="colonia"
+                v-model="coloniaElegida"
+                class="campo__input"
+                @change="elegirColonia"
+              >
+                <option value="" disabled>Elige tu colonia</option>
+                <option v-for="colonia in coloniasCp" :key="colonia" :value="colonia">
+                  {{ colonia }}
+                </option>
+                <option :value="OTRA_COLONIA">Otra</option>
+              </select>
+              <input
+                v-if="coloniaElegida === OTRA_COLONIA"
+                id="colonia-otra"
+                v-model="direccion.colonia"
+                type="text"
+                class="campo__input"
+                placeholder="Escribe tu colonia"
+                aria-label="Escribe tu colonia"
+              />
+            </template>
+            <input v-else id="colonia" v-model="direccion.colonia" type="text" class="campo__input" />
           </div>
           <div class="campo">
             <label for="ciudad" class="campo__etiqueta">Ciudad</label>
@@ -293,7 +404,16 @@ async function confirmarPedido() {
               inputmode="numeric"
               maxlength="5"
               class="campo__input"
+              :aria-describedby="avisoCp ? 'cp-aviso' : undefined"
+              :aria-busy="consultandoCp || undefined"
             />
+            <span v-if="consultandoCp" class="campo__consultando" role="status">
+              <span class="campo__giro" aria-hidden="true" />
+              Buscando código postal…
+            </span>
+            <p v-else-if="avisoCp" id="cp-aviso" class="campo__aviso" role="alert">
+              {{ avisoCp }}
+            </p>
           </div>
         </div>
 
@@ -547,6 +667,44 @@ async function confirmarPedido() {
 .campo__input:focus {
   outline: none;
   border-color: var(--color-foco);
+}
+
+.campo--colonia {
+  min-width: 0;
+}
+
+.campo--colonia .campo__input {
+  width: 100%;
+  min-width: 0;
+}
+
+.campo__consultando {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-texto-secundario);
+  font-size: var(--texto-nota);
+}
+
+.campo__giro {
+  width: var(--tamano-icono-sm);
+  height: var(--tamano-icono-sm);
+  border: var(--borde-grueso) solid var(--color-linea);
+  border-top-color: var(--color-primario);
+  border-radius: var(--radius-pildora);
+  animation: girar-cp 0.8s linear infinite;
+}
+
+@keyframes girar-cp {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.campo__aviso {
+  color: var(--color-error);
+  font-size: var(--texto-nota);
+  font-weight: 600;
 }
 
 .campo__textarea {
