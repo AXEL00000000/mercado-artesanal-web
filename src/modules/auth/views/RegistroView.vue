@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSesionStore } from '@/stores/sesion'
 import BotonBase from '@/shared/components/BotonBase.vue'
@@ -12,12 +12,14 @@ import {
   PASSWORD_MINIMO,
   TELEFONO_VALIDO,
   consultaDeRegreso,
+  enfocarPrimerError,
 } from '../validacion'
 
 const sesion = useSesionStore()
 const route = useRoute()
 const router = useRouter()
 
+const formulario = useTemplateRef<HTMLFormElement>('formulario')
 const datos = reactive({ nombre: '', email: '', password: '', telefono: '' })
 const errores = reactive({ nombre: '', email: '', password: '', telefono: '' })
 const errorApi = ref<unknown>(null)
@@ -43,8 +45,12 @@ function validar(): boolean {
 }
 
 async function crearCuenta() {
+  if (enviando.value) return
   errorApi.value = null
-  if (!validar() || enviando.value) return
+  if (!validar()) {
+    void enfocarPrimerError(formulario.value)
+    return
+  }
 
   enviando.value = true
   try {
@@ -67,21 +73,25 @@ async function crearCuenta() {
 
 <template>
   <TarjetaAuth titulo="Crear cuenta" subtitulo="Regístrate para comprar y seguir tus pedidos.">
-    <form novalidate @submit.prevent="crearCuenta">
+    <form ref="formulario" novalidate @submit.prevent="crearCuenta">
       <CampoAuth
         v-model="datos.nombre"
         etiqueta="Nombre completo"
         autocomplete="name"
         maxlength="120"
         :error="errores.nombre"
+        @input="errores.nombre = ''"
       />
       <CampoAuth
         v-model="datos.email"
         etiqueta="Correo electrónico"
         tipo="email"
         autocomplete="email"
+        autocapitalize="off"
+        spellcheck="false"
         placeholder="tucorreo@ejemplo.com"
         :error="errores.email"
+        @input="errores.email = ''"
       />
       <CampoAuth
         v-model="datos.password"
@@ -90,6 +100,7 @@ async function crearCuenta() {
         autocomplete="new-password"
         :ayuda="`Mínimo ${PASSWORD_MINIMO} caracteres.`"
         :error="errores.password"
+        @input="errores.password = ''"
       />
       <CampoAuth
         v-model="datos.telefono"
@@ -101,6 +112,7 @@ async function crearCuenta() {
         opcional
         ayuda="Solo números, de 10 a 15 dígitos."
         :error="errores.telefono"
+        @input="errores.telefono = ''"
       />
 
       <MensajeError v-if="errorApi" :error="errorApi" />

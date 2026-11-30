@@ -53,7 +53,8 @@ const describidoPor = computed(
         v-if="tipo === 'password'"
         type="button"
         class="campo__ver"
-        :aria-pressed="visible"
+        :aria-controls="id"
+        :aria-label="visible ? 'Ocultar contraseña' : 'Mostrar contraseña'"
         @click="visible = !visible"
       >
         {{ visible ? 'Ocultar' : 'Mostrar' }}
