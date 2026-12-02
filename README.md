@@ -1,218 +1,105 @@
 # Mercado Artesanal · Web
 
-Frontend del marketplace de artesanía de comunidades de Oaxaca. Proyecto final de Servicios Web.
+Marketplace de artesanía de comunidades de Oaxaca. Cada pieza se vende de una de dos formas: a precio fijo, que se compra en línea y se paga con Mercado Pago, o a precio a tratar, que se consulta con el taller por WhatsApp.
 
-- API: https://oaken-darkgray-panther-10.hostingersite.com/api
-- Swagger: https://oaken-darkgray-panther-10.hostingersite.com/api/docs
+## Enlaces
 
-## Stack
+| Recurso                 | URL                                                          |
+| ----------------------- | ------------------------------------------------------------ |
+| Sitio                   | https://mercado-artesanal-web.vercel.app                     |
+| API                     | https://oaken-darkgray-panther-10.hostingersite.com/api      |
+| Documentación (Swagger) | https://oaken-darkgray-panther-10.hostingersite.com/api/docs |
+| Repositorio del backend | https://github.com/AXEL00000000/mercado-artesanal-api        |
 
-Vue 3 · Vite · TypeScript · Vue Router · Pinia · ESLint + oxlint · Prettier
+## Tecnologías
 
-## Cómo correrlo
-
-Necesitas Node `^22.18` o `>=24.12`.
-
-```sh
-npm install
-cp .env.example .env   # apunta VITE_API_URL a la API
-npm run dev            # http://localhost:5173
-```
-
-Otros comandos: `npm run build` (revisa tipos y compila), `npm run lint`, `npm run format`.
+Vue 3, Vite, TypeScript, Pinia y Vue Router. Desplegado en Vercel.
 
 ## Estructura
 
 ```
 src/
-├── modules/              Un módulo por equipo; cada quien trabaja solo en el suyo
-│   ├── auth/             /login, /registro
-│   ├── catalogo/         /, /productos/:slug, /talleres/:id
-│   ├── compra/           /carrito, /checkout, /pedidos, /pedidos/:id
-│   ├── artesano/         /mi-taller y sus secciones
-│   └── admin/            /admin/talleres, /admin/catalogos
-│       ├── routes.ts     Rutas del módulo
-│       ├── views/        Páginas
-│       └── components/   Componentes propios del módulo
-├── router/               Junta las rutas de los módulos y aplica el guard global
-├── stores/               sesion.ts y carrito.ts (compartidos)
-└── shared/
-    ├── api/              cliente.ts (fetch + token + errores) y tipos.ts
-    ├── components/       Componentes base (ver abajo)
-    ├── composables/      useCapa (comportamiento de ventanas modales)
-    ├── layout/           LayoutPrincipal: encabezado según el usuario y pie de página
-    ├── styles/           tokens.css (variables de diseño) y base.css
-    ├── utils/            formatearPrecio, destinoTrasSesion, enlaces de navegación
-    └── views/            404
+├── modules/
+│   ├── auth/        Inicio de sesión y registro
+│   ├── catalogo/    Catálogo, detalle de producto y talleres
+│   ├── compra/      Carrito, pago y pedidos del comprador
+│   ├── artesano/    Panel del artesano: taller, productos, ventas, entregas y consultas
+│   └── admin/       Verificación de talleres y catálogos de categorías y comunidades
+├── shared/
+│   ├── api/         Cliente HTTP con el token de sesión y tipos de la API
+│   ├── components/  Componentes reutilizables (botones, tarjetas, paneles, diálogos)
+│   ├── composables/ Lógica reutilizable de ventanas modales
+│   ├── layout/      Encabezado y pie de página
+│   ├── styles/      Variables de diseño (tokens.css) y estilos base
+│   ├── utils/       Formato de precios y navegación por tipo de usuario
+│   └── views/       Página 404
+├── stores/          Estado global: sesión y carrito
+└── router/          Unión de las rutas de los módulos y protección por sesión y rol
 ```
 
-### Rutas protegidas
+Cada módulo tiene sus propias `views/`, `components/` y `routes.ts`.
 
-En `meta` de cada ruta:
+## Vistas y rutas
 
-| meta             | Efecto                                          |
-| ---------------- | ----------------------------------------------- |
-| `requiereSesion` | Sin sesión → `/login?regreso=<ruta>`            |
-| `soloAdmin`      | Sin sesión → login; si no es admin → inicio     |
-| `requiereTaller` | Sin sesión → login; si no tiene taller → inicio |
+| Ruta                   | Qué muestra                                            | Acceso   |
+| ---------------------- | ------------------------------------------------------ | -------- |
+| `/`                    | Catálogo con búsqueda y filtros                        | Público  |
+| `/productos/:slug`     | Detalle del producto: comprar o consultar por WhatsApp | Público  |
+| `/talleres`            | Talleres verificados, con filtro por comunidad         | Público  |
+| `/talleres/:id`        | Perfil del taller y sus productos                      | Público  |
+| `/login`               | Inicio de sesión                                       | Público  |
+| `/registro`            | Crear cuenta                                           | Público  |
+| `/carrito`             | Carrito (productos de un solo taller)                  | Público  |
+| `/checkout`            | Entrega, dirección y pago con Mercado Pago             | Usuario  |
+| `/pedidos`             | Mis compras                                            | Usuario  |
+| `/pedidos/:id`         | Detalle del pedido y resultado del pago                | Usuario  |
+| `/mi-taller`           | Registro y datos del taller                            | Usuario  |
+| `/mi-taller/productos` | Productos del taller y sus fotos                       | Artesano |
+| `/mi-taller/ventas`    | Pedidos recibidos y su estado                          | Artesano |
+| `/mi-taller/entregas`  | Opciones de entrega del taller                         | Artesano |
+| `/mi-taller/consultas` | Consultas recibidas por WhatsApp                       | Artesano |
+| `/admin/talleres`      | Aprobar o rechazar talleres                            | Admin    |
+| `/admin/catalogos`     | Categorías y comunidades                               | Admin    |
 
-### Uso rápido
+Usuario: cualquier cuenta con sesión iniciada. Artesano: usuario con un taller registrado. Sin el acceso necesario, la ruta lleva a iniciar sesión o al catálogo.
 
-```ts
-import { get, post, ErrorApi } from '@/shared/api/cliente'
-import type { PaginaProductos } from '@/shared/api/tipos'
+## Cómo correrlo en local
 
-const pagina = await get<PaginaProductos>('/productos', { categoria: 'textiles', pagina: 1 })
+Requiere Node `^22.18` o `>=24.12`.
 
-try {
-  await post('/pedidos', datos)
-} catch (e) {
-  if (e instanceof ErrorApi) console.log(e.status, e.mensaje, e.detalles)
-}
+```sh
+npm install
+cp .env.example .env
+npm run dev
 ```
 
-```ts
-const sesion = useSesionStore() // token, usuario, estaAutenticado, esAdmin, tieneTaller, login(), logout()…
-const carrito = useCarritoStore() // items, total, cantidadTotal, agregar(), quitar(), cambiarCantidad(), vaciar()
+El sitio queda en http://localhost:5173. `.env` define `VITE_API_URL`, la dirección de la API.
 
-const resultado = carrito.agregar(producto, 1)
-if (!resultado.ok) mostrarError(resultado.error)
+Para generar la versión de producción (revisa tipos y compila en `dist/`):
+
+```sh
+npm run build
 ```
 
-### Después de iniciar sesión
+## Despliegue
 
-```ts
-import { destinoTrasSesion } from '@/shared/utils/navegacion'
+El sitio se publica en Vercel. En el proyecto de Vercel se configura la variable de entorno `VITE_API_URL` con la URL de la API. `vercel.json` redirige todas las rutas a `index.html` para que Vue Router resuelva las rutas de la aplicación al recargar o abrir un enlace directo.
 
-await sesion.login(datos)
-await router.replace(destinoTrasSesion(sesion.usuario, route.query.regreso))
-```
+## Cuentas de prueba
 
-Si `regreso` es una ruta interna válida, va ahí. Si no: admin → `/admin/talleres`, con taller → `/mi-taller`, comprador → `/`.
+| Cuenta               | Contraseña | Rol      |
+| -------------------- | ---------- | -------- |
+| catalina@example.com | demo12345  | Artesana |
+| admin@example.com    | demo12345  | Admin    |
 
-## Componentes compartidos
+## Equipo
 
-Todos están en `src/shared/components/`, usan solo variables de `tokens.css`, funcionan con teclado y en celular.
+| Integrante                   | Responsabilidad           |
+| ---------------------------- | ------------------------- |
+| Vera Ortiz José Axel         | Integración y backend     |
+| Antonio Méndez Ángel Gabriel | Autenticación y app móvil |
+| Acevedo García José Antonio  | Catálogo y administración |
+| Rodríguez Hernández Gabriel  | Compra                    |
+| Fuentes López Leonardo       | Panel del artesano        |
 
-### BotonBase
-
-| Prop                   | Tipo                                                                   | Por defecto    |
-| ---------------------- | ---------------------------------------------------------------------- | -------------- |
-| `variante`             | `'comprar' \| 'whatsapp' \| 'secundario' \| 'peligro'`                 | `'secundario'` |
-| `grande`               | `boolean`: acción principal del detalle (52 px, hasta 420 px de ancho) | `false`        |
-| `bloque`               | `boolean`: ocupa todo el ancho                                         | `false`        |
-| `to`                   | `RouteLocationRaw`: se dibuja como enlace interno                      |                |
-| `href`                 | `string`: enlace externo, abre otra pestaña                            |                |
-| `type`                 | `'button' \| 'submit' \| 'reset'`                                      | `'button'`     |
-| `disabled`, `cargando` | `boolean`                                                              | `false`        |
-
-`comprar` (rojo) es solo para comprar en la página; `whatsapp` (verde) solo para WhatsApp; `peligro` para eliminar.
-
-### EtiquetaVenta · TarjetaProducto · EstadoCarga · MensajeError
-
-- `<EtiquetaVenta :modo="'fijo' | 'tratar'" />`
-- `<TarjetaProducto :producto="ProductoTarjeta" />`: sin botones; toda la tarjeta lleva al detalle.
-- `<EstadoCarga texto="Cargando…" />`
-- `<MensajeError :error="error" reintentable @reintentar="cargar" />`: `error` puede ser un texto o lo atrapado en un `catch` (muestra `detalles` si es `ErrorApi`).
-
-### LayoutPanel
-
-Cabecera y pestañas iguales para Mi taller y Administración.
-
-| Prop               | Tipo                                                                        |
-| ------------------ | --------------------------------------------------------------------------- |
-| `titulo`           | `string` (obligatorio)                                                      |
-| `descripcion`      | `string`                                                                    |
-| `antetitulo`       | `string`: texto pequeño sobre el título ("Panel del artesano")              |
-| `pestanas`         | `PestanaPanel[]`: `{ etiqueta, to, contador? }`                             |
-| `etiquetaPestanas` | `string`: nombre de la navegación para lectores de pantalla (`'Secciones'`) |
-
-Slots: `default` (contenido) y `acciones` (botones a la derecha del título). La pestaña activa se marca sola según la ruta exacta.
-
-```vue
-<LayoutPanel
-  antetitulo="Panel del artesano"
-  titulo="Ventas"
-  :pestanas="[
-    { etiqueta: 'Mi taller', to: { name: 'mi-taller' } },
-    { etiqueta: 'Ventas', to: { name: 'mi-taller-ventas' }, contador: 3 },
-  ]"
->
-  <template #acciones><BotonBase>Exportar</BotonBase></template>
-  …
-</LayoutPanel>
-```
-
-`PestanaPanel` se importa de `@/shared/components/tipos`.
-
-### PanelLateral
-
-Cajón que se abre desde la derecha; en celular ocupa toda la pantalla. Cierra con Escape, clic fuera o ✕, bloquea el scroll del fondo y devuelve el foco al botón que lo abrió.
-
-| Prop / evento     | Tipo                                                 |
-| ----------------- | ---------------------------------------------------- |
-| `v-model:abierto` | `boolean` (obligatorio)                              |
-| `titulo`          | `string` (obligatorio)                               |
-| `descripcion`     | `string`                                             |
-| `bloqueado`       | `boolean`: no deja cerrarlo (p. ej. mientras guarda) |
-| `@cerrar`         | se emite al cerrarse                                 |
-
-Slots: `default` (contenido con scroll) y `pie` (botones).
-
-```vue
-<PanelLateral v-model:abierto="editando" titulo="Editar producto" :bloqueado="guardando">
-  <FormularioProducto … />
-  <template #pie>
-    <BotonBase @click="editando = false">Cancelar</BotonBase>
-    <BotonBase type="submit" form="form-producto" :cargando="guardando">Guardar</BotonBase>
-  </template>
-</PanelLateral>
-```
-
-### DialogoConfirmar
-
-Ventana para confirmar una acción. El foco empieza en Cancelar; Escape y clic fuera cancelan (salvo mientras `cargando`).
-
-| Prop / evento             | Tipo                                       | Por defecto   |
-| ------------------------- | ------------------------------------------ | ------------- |
-| `abierto`                 | `boolean` (obligatorio)                    |               |
-| `titulo`                  | `string` (obligatorio)                     |               |
-| `mensaje`                 | `string` (o el slot `default`)             |               |
-| `textoConfirmar`          | `string`                                   | `'Confirmar'` |
-| `textoCancelar`           | `string`                                   | `'Cancelar'`  |
-| `peligroso`               | `boolean`: botón de confirmar en `peligro` | `false`       |
-| `cargando`                | `boolean`                                  | `false`       |
-| `@confirmar`, `@cancelar` | eventos                                    |               |
-
-El diálogo no se cierra solo: ciérralo tú al terminar `@confirmar`.
-
-```vue
-<DialogoConfirmar
-  :abierto="porEliminar !== null"
-  titulo="¿Eliminar este producto?"
-  mensaje="Dejará de aparecer en el catálogo. Los pedidos anteriores no cambian."
-  texto-confirmar="Eliminar"
-  peligroso
-  :cargando="eliminando"
-  @confirmar="eliminar"
-  @cancelar="porEliminar = null"
-/>
-```
-
-### InterruptorBase
-
-Switch accesible (Espacio lo cambia; los lectores lo anuncian como interruptor).
-
-| Prop             | Tipo                                                        |
-| ---------------- | ----------------------------------------------------------- |
-| `v-model`        | `boolean` (obligatorio)                                     |
-| `etiqueta`       | `string` (obligatorio)                                      |
-| `descripcion`    | `string`: texto de ayuda debajo                             |
-| `disabled`       | `boolean`                                                   |
-| `etiquetaOculta` | `boolean`: oculta la etiqueta a la vista, no a los lectores |
-
-```vue
-<InterruptorBase v-model="producto.activo" etiqueta="Visible en el catálogo" />
-```
-
-Reglas del equipo y de diseño: [CONTRIBUTING.md](CONTRIBUTING.md).
+Servicios Web, Instituto Tecnológico de Oaxaca.
