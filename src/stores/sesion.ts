@@ -23,6 +23,7 @@ export const useSesionStore = defineStore('sesion', () => {
 
   const estaAutenticado = computed(() => token.value !== null)
   const esAdmin = computed(() => usuario.value?.rol === 'admin')
+  const esEvaluador = computed(() => usuario.value?.rol === 'evaluador')
   const tieneTaller = computed(() => Boolean(usuario.value?.productor))
 
   function guardar(nuevoToken: string | null, nuevoUsuario: Usuario | null) {
@@ -66,6 +67,7 @@ export const useSesionStore = defineStore('sesion', () => {
     perfilCargado,
     estaAutenticado,
     esAdmin,
+    esEvaluador,
     tieneTaller,
     login,
     registrar,

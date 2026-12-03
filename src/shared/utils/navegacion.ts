@@ -1,6 +1,6 @@
 import type { Usuario } from '@/shared/api/tipos'
 
-export type TipoUsuario = 'visitante' | 'comprador' | 'artesano' | 'admin'
+export type TipoUsuario = 'visitante' | 'comprador' | 'artesano' | 'evaluador' | 'admin'
 
 export interface EnlaceNavegacion {
   etiqueta: string
@@ -14,6 +14,7 @@ const RUTAS_SIN_REGRESO = ['/login', '/registro']
 export function tipoDeUsuario(usuario: Usuario | null | undefined): TipoUsuario {
   if (!usuario) return 'visitante'
   if (usuario.rol === 'admin') return 'admin'
+  if (usuario.rol === 'evaluador') return 'evaluador'
   return usuario.productor ? 'artesano' : 'comprador'
 }
 
@@ -45,7 +46,17 @@ const MI_TALLER: EnlaceNavegacion = {
 const ADMINISTRACION: EnlaceNavegacion = {
   etiqueta: 'Administración',
   ruta: '/admin/talleres',
-  activoEn: ['/admin'],
+  activoEn: ['/admin/talleres', '/admin/catalogos'],
+}
+const EVALUADORES: EnlaceNavegacion = {
+  etiqueta: 'Evaluadores',
+  ruta: '/admin/evaluadores',
+  activoEn: ['/admin/evaluadores'],
+}
+const REVISION_TALLERES: EnlaceNavegacion = {
+  etiqueta: 'Revisión de talleres',
+  ruta: '/admin/talleres',
+  activoEn: ['/admin/talleres'],
 }
 
 /** Enlaces del encabezado, iguales para todos. */
@@ -60,8 +71,10 @@ export function opcionesDeCuenta(tipo: TipoUsuario): EnlaceNavegacion[] {
       return [MIS_COMPRAS, VENDER]
     case 'artesano':
       return [MI_TALLER, MIS_COMPRAS]
+    case 'evaluador':
+      return [REVISION_TALLERES]
     case 'admin':
-      return [ADMINISTRACION]
+      return [ADMINISTRACION, EVALUADORES]
   }
 }
 
@@ -95,6 +108,7 @@ export function destinoTrasSesion(usuario: Usuario | null | undefined, regreso?:
   }
   switch (tipoDeUsuario(usuario)) {
     case 'admin':
+    case 'evaluador':
       return '/admin/talleres'
     case 'artesano':
       return '/mi-taller'
