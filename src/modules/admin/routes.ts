@@ -5,7 +5,7 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/talleres',
     name: 'admin-talleres',
     component: () => import('./views/TalleresView.vue'),
-    meta: { soloAdmin: true, titulo: 'Talleres · Admin' },
+    meta: { puedeRevisar: true, titulo: 'Talleres · Admin' },
   },
   {
     path: '/admin/catalogos',

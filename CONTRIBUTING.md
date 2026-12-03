@@ -2,12 +2,13 @@
 
 ## Módulos y responsables
 
-| Módulo                      | Carpeta(s)                                 | Responsable |
-| --------------------------- | ------------------------------------------ | ----------- |
-| Auth + app móvil            | `src/modules/auth/`                        | _por definir_ |
-| Catálogo + admin            | `src/modules/catalogo/`, `src/modules/admin/` | _por definir_ |
-| Compra                      | `src/modules/compra/`                      | _por definir_ |
-| Panel del artesano          | `src/modules/artesano/`                    | _por definir_ |
+| Módulo                      | Carpeta(s)                                    | Responsable                    |
+| --------------------------- | --------------------------------------------- | ------------------------------ |
+| Auth + app móvil            | `src/modules/auth/`                           | Antonio Méndez Ángel Gabriel   |
+| Catálogo + admin            | `src/modules/catalogo/`, `src/modules/admin/` | Acevedo García José Antonio    |
+| Compra                      | `src/modules/compra/`                         | Rodríguez Hernández Gabriel    |
+| Panel del artesano          | `src/modules/artesano/`                       | Fuentes López Leonardo         |
+| Integración, backend y despliegue | `src/shared/`, `src/stores/`, `src/router/`, repo de la API | Vera Ortiz José Axel |
 
 ## Ramas
 

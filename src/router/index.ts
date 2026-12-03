@@ -5,6 +5,7 @@ import catalogoRoutes from '@/modules/catalogo/routes'
 import compraRoutes from '@/modules/compra/routes'
 import artesanoRoutes from '@/modules/artesano/routes'
 import adminRoutes from '@/modules/admin/routes'
+import evaluadoresRoutes from '@/modules/evaluadores/routes'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -14,6 +15,7 @@ const router = createRouter({
     ...compraRoutes,
     ...artesanoRoutes,
     ...adminRoutes,
+    ...evaluadoresRoutes,
     {
       path: '/:rutaNoEncontrada(.*)*',
       name: 'no-encontrado',

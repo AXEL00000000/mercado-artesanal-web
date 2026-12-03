@@ -7,11 +7,9 @@ import DialogoConfirmar from '@/shared/components/DialogoConfirmar.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import LayoutPanel from '@/shared/components/LayoutPanel.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
+import { usePestanasAdmin } from '../pestanas'
 
-const pestanasAdmin = [
-  { etiqueta: 'Talleres', to: { name: 'admin-talleres' } },
-  { etiqueta: 'Catálogos', to: { name: 'admin-catalogos' } },
-]
+const pestanasAdmin = usePestanasAdmin()
 
 const cargando = ref(true)
 const error = ref<unknown>(null)

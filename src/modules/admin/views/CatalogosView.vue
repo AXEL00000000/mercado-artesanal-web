@@ -10,11 +10,9 @@ import MensajeError from '@/shared/components/MensajeError.vue'
 import SelectorDesplegable, {
   type OpcionSelector,
 } from '../../catalogo/components/SelectorDesplegable.vue'
+import { usePestanasAdmin } from '../pestanas'
 
-const pestanasAdmin = [
-  { etiqueta: 'Talleres', to: { name: 'admin-talleres' } },
-  { etiqueta: 'Catálogos', to: { name: 'admin-catalogos' } },
-]
+const pestanasAdmin = usePestanasAdmin()
 
 const REGIONES_OAXACA = [
   'Cañada',

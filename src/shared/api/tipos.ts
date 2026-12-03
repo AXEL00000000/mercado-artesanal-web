@@ -1,4 +1,4 @@
-export type Rol = 'usuario' | 'admin'
+export type Rol = 'usuario' | 'evaluador' | 'admin'
 export type ModoVenta = 'fijo' | 'tratar'
 export type EstadoVerificacion = 'pendiente' | 'aprobado' | 'rechazado'
 
@@ -196,11 +196,45 @@ export interface MiTallerActualizado extends MiTaller {
   volvio_a_revision: boolean
 }
 
-/** GET /admin/productores */
+/** Quién aprobó o rechazó el taller por última vez. */
+export interface Revisor {
+  id: number
+  nombre: string
+  email: string
+}
+
+/** GET /admin/productores (admin y evaluador) */
 export interface TallerAdmin extends MiTaller {
   artesano: { id: number; nombre: string; email: string; telefono: string | null }
   /** Activos e inactivos, sin los eliminados. */
   total_productos: number
+  /** null si nadie lo ha revisado desde su última edición. */
+  revisor: Revisor | null
+  revisado_en: string | null
+}
+
+/** Roles que el admin puede dar o quitar con PATCH /admin/usuarios/:id/rol. */
+export type RolAsignable = 'evaluador' | 'usuario'
+
+/** GET /admin/usuarios y PATCH /admin/usuarios/:id/rol (solo admin) */
+export interface UsuarioAdmin {
+  id: number
+  nombre: string
+  email: string
+  rol: Rol
+  created_at: string
+}
+
+/**
+ * GET /admin/usuarios/:id/revisiones (solo admin), del más reciente al más antiguo.
+ * Solo trae la revisión vigente de cada taller.
+ */
+export interface RevisionTaller {
+  id: number
+  nombre_taller: string
+  estado_verificacion: EstadoVerificacion
+  motivo_rechazo: string | null
+  revisado_en: string
 }
 
 /** PATCH /admin/productores/:id: el motivo es obligatorio al rechazar. */
