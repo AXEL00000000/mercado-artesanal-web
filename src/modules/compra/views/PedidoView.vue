@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, post, ErrorApi } from '@/shared/api/cliente'
 import { formatearPrecio } from '@/shared/utils/formato'
@@ -69,6 +69,19 @@ const pagoQuery = computed(() => {
   return null
 })
 
+// Mercado Pago regresa con pago=aprobado antes de que el webhook marque el pedido como pagado
+const INTERVALO_CONFIRMACION_MS = 3000
+const LIMITE_CONFIRMACION_MS = 30000
+
+const confirmandoPago = ref(false)
+const confirmacionAgotada = ref(false)
+let intervaloConfirmacion: ReturnType<typeof setInterval> | undefined
+let consultandoPedido = false
+
+const esperandoConfirmacion = computed(
+  () => pagoQuery.value === 'aprobado' && pedido.value?.estado === 'pendiente_pago',
+)
+
 const etiquetaEstado: Record<string, string> = {
   pendiente_pago: 'Pendiente de pago',
   pagado: 'Pagado',
@@ -127,11 +140,48 @@ async function cargar() {
     if (pagoQuery.value) {
       carrito.vaciar()
     }
+    iniciarConfirmacion()
   } catch (err) {
     error.value = err
   } finally {
     cargando.value = false
   }
+}
+
+function detenerConfirmacion() {
+  clearInterval(intervaloConfirmacion)
+  intervaloConfirmacion = undefined
+  confirmandoPago.value = false
+}
+
+// Consulta el pedido cada 3 segundos hasta que deje de estar pendiente o pasen 30 segundos
+function iniciarConfirmacion() {
+  if (intervaloConfirmacion !== undefined || !esperandoConfirmacion.value) return
+  confirmandoPago.value = true
+  confirmacionAgotada.value = false
+  const inicio = Date.now()
+
+  intervaloConfirmacion = setInterval(async () => {
+    if (consultandoPedido) return
+    consultandoPedido = true
+    try {
+      pedido.value = await get<Pedido>(`/pedidos/${props.id}`)
+    } catch {
+      // Un fallo de red no detiene la espera; se vuelve a consultar en el siguiente intervalo
+    } finally {
+      consultandoPedido = false
+    }
+
+    // La vista pudo cerrarse o la espera terminar mientras llegaba la respuesta
+    if (intervaloConfirmacion === undefined) return
+
+    if (pedido.value?.estado !== 'pendiente_pago') {
+      detenerConfirmacion()
+    } else if (Date.now() - inicio >= LIMITE_CONFIRMACION_MS) {
+      detenerConfirmacion()
+      confirmacionAgotada.value = true
+    }
+  }, INTERVALO_CONFIRMACION_MS)
 }
 
 async function reintentarPago() {
@@ -152,6 +202,7 @@ async function reintentarPago() {
 }
 
 onMounted(cargar)
+onBeforeUnmount(detenerConfirmacion)
 </script>
 
 <template>
@@ -161,7 +212,7 @@ onMounted(cargar)
 
     <template v-else-if="pedido">
       <!-- Banner de regreso de Mercado Pago -->
-      <div v-if="pagoQuery === 'aprobado'" class="banner banner--exito">
+      <div v-if="pagoQuery === 'aprobado' && !esperandoConfirmacion" class="banner banner--exito">
         Tu pago fue aprobado. Gracias por tu compra.
       </div>
       <div v-else-if="pagoQuery === 'rechazado'" class="banner banner--error">
@@ -188,10 +239,20 @@ onMounted(cargar)
 
       <!-- Reintentar pago -->
       <div v-if="pedido.estado === 'pendiente_pago'" class="pedido-detalle__accion-pago">
-        <MensajeError v-if="errorPago" :error="errorPago" />
-        <BotonBase variante="comprar" :cargando="pagando" @click="reintentarPago">
-          Reintentar pago
-        </BotonBase>
+        <EstadoCarga v-if="confirmandoPago" texto="Estamos confirmando tu pago…" />
+        <p
+          v-else-if="confirmacionAgotada"
+          class="banner banner--pendiente banner--sin-margen"
+          role="status"
+        >
+          Tu pago se está procesando. Recarga la página en unos minutos.
+        </p>
+        <template v-else>
+          <MensajeError v-if="errorPago" :error="errorPago" />
+          <BotonBase variante="comprar" :cargando="pagando" @click="reintentarPago">
+            Reintentar pago
+          </BotonBase>
+        </template>
       </div>
 
       <!-- Taller -->
@@ -312,6 +373,10 @@ onMounted(cargar)
 .banner--pendiente {
   background: var(--color-etiqueta-fondo);
   color: var(--color-etiqueta-texto);
+}
+
+.banner--sin-margen {
+  margin-bottom: 0;
 }
 
 /* Cabecera */
