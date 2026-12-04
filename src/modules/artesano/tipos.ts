@@ -95,7 +95,7 @@ export interface PedidoTaller {
     nombre: string
     email: string
   }
-  envio: PedidoEnvio
+  envio: PedidoEnvio | null
   productos: PedidoProducto[]
   created_at: string
   updated_at: string
@@ -143,14 +143,32 @@ export interface RespuestaConsultasTaller {
   consultas: ConsultaItem[]
 }
 
-/** Pestañas del panel; oculta las subrutas mientras el usuario no haya registrado su taller. */
-export function pestanasArtesano(tieneTaller: boolean): PestanaPanel[] {
+export const AVISO_TALLER_EN_REVISION =
+  'Tu taller está en revisión. Tus productos no aparecerán en el catálogo hasta que sea aprobado.'
+
+export const URL_HTTP_VALIDA = /^https?:\/\/\S+$/
+
+/** Convierte entradas numéricas (Vue v-model en type="number" entrega number o string). */
+export function numeroOpcional(valor: string | number | null | undefined): number | null {
+  const limpio = String(valor ?? '').trim()
+  if (!limpio) return null
+  return Number(limpio)
+}
+
+/** Pestañas del panel según existencia y estado de verificación del taller. */
+export function pestanasArtesano(
+  estadoVerificacion: EstadoVerificacion | null | undefined,
+): PestanaPanel[] {
   const base: PestanaPanel[] = [{ etiqueta: 'Mi taller', to: { name: 'mi-taller' } }]
-  if (!tieneTaller) return base
-  return [
+  if (!estadoVerificacion) return base
+  const iniciales: PestanaPanel[] = [
     ...base,
     { etiqueta: 'Productos', to: { name: 'mi-taller-productos' } },
     { etiqueta: 'Entregas', to: { name: 'mi-taller-entregas' } },
+  ]
+  if (estadoVerificacion !== 'aprobado') return iniciales
+  return [
+    ...iniciales,
     { etiqueta: 'Ventas', to: { name: 'mi-taller-ventas' } },
     { etiqueta: 'Consultas', to: { name: 'mi-taller-consultas' } },
   ]
@@ -192,14 +210,6 @@ export const ETIQUETA_ESTADO_PAGO: Record<EstadoPago, string> = {
 export const ETIQUETA_ORIGEN_CONSULTA: Record<OrigenConsulta, string> = {
   boton_tratar: 'Precio a tratar',
   link_dudas: 'Duda en producto',
-}
-
-export function formatearFecha(iso: string): string {
-  return new Date(iso).toLocaleDateString('es-MX', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
 }
 
 export function formatearFechaHora(iso: string): string {

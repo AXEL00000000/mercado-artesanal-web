@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { del, get, post, put } from '@/shared/api/cliente'
 import BotonBase from '@/shared/components/BotonBase.vue'
 import DialogoConfirmar from '@/shared/components/DialogoConfirmar.vue'
@@ -10,8 +10,10 @@ import MensajeError from '@/shared/components/MensajeError.vue'
 import { formatearPrecio } from '@/shared/utils/formato'
 import { useSesionStore } from '@/stores/sesion'
 import {
+  AVISO_TALLER_EN_REVISION,
   DESCRIPCION_ENTREGA,
   ETIQUETA_ENTREGA,
+  numeroOpcional,
   pestanasArtesano,
   type OpcionEntrega,
   type OpcionEntregaCrear,
@@ -20,9 +22,14 @@ import {
 } from '../tipos'
 
 const TODOS_LOS_TIPOS: TipoEntrega[] = ['envia', 'costo_fijo', 'recoger_taller']
+const COSTO_FIJO_MAXIMO = 99999
 
 const sesion = useSesionStore()
-const pestanas = computed(() => pestanasArtesano(sesion.tieneTaller))
+const estadoTaller = computed(() => sesion.usuario?.productor?.estado_verificacion ?? null)
+const pestanas = computed(() => pestanasArtesano(estadoTaller.value))
+const tallerEnRevision = computed(
+  () => estadoTaller.value === 'pendiente' || estadoTaller.value === 'rechazado',
+)
 
 const cargando = ref(true)
 const errorCarga = ref<unknown>(null)
@@ -30,14 +37,14 @@ const opciones = ref<OpcionEntrega[]>([])
 const aviso = ref('')
 
 const nuevoTipo = ref<TipoEntrega>('costo_fijo')
-const nuevoCostoTexto = ref('')
+const nuevoCostoTexto = ref<string | number>('')
 const nuevasInstrucciones = ref('')
 const nuevoActivo = ref(true)
 const creando = ref(false)
 const errorCrear = ref<unknown>(null)
 
 const editandoId = ref<number | null>(null)
-const editCostoTexto = ref('')
+const editCostoTexto = ref<string | number>('')
 const editInstrucciones = ref('')
 const editActivo = ref(true)
 
@@ -58,9 +65,16 @@ const tituloEliminar = computed(() =>
     : '¿Eliminar opción de entrega?',
 )
 
-function sincronizarTipoNuevo() {
+watch(nuevoTipo, () => {
+  errorCrear.value = null
+})
+
+function sincronizarTipoNuevo(limpiarCampos = true) {
   const primero = tiposDisponibles.value[0]
-  if (primero) nuevoTipo.value = primero
+  if (primero && (!tiposDisponibles.value.includes(nuevoTipo.value) || limpiarCampos)) {
+    nuevoTipo.value = primero
+  }
+  if (!limpiarCampos) return
   nuevoCostoTexto.value = ''
   nuevasInstrucciones.value = ''
   nuevoActivo.value = true
@@ -80,6 +94,16 @@ function cerrarEdicion() {
   editCostoTexto.value = ''
   editInstrucciones.value = ''
   editActivo.value = true
+  errorTarjetaId.value = null
+  errorTarjeta.value = null
+}
+
+function validarCostoFijo(valor: string | number): number | null {
+  const costo = numeroOpcional(valor)
+  if (costo === null || !Number.isFinite(costo) || costo < 0 || costo > COSTO_FIJO_MAXIMO) {
+    return null
+  }
+  return costo
 }
 
 async function cargar() {
@@ -108,9 +132,9 @@ async function crearOpcion() {
 
   // costo_fijo solo es aceptado cuando tipo === 'costo_fijo'; en otros tipos la API devuelve 400
   if (nuevoTipo.value === 'costo_fijo') {
-    const costo = Number(nuevoCostoTexto.value)
-    if (nuevoCostoTexto.value.trim() === '' || !Number.isFinite(costo) || costo < 0) {
-      errorCrear.value = 'Ingresa un costo fijo válido mayor o igual a 0.'
+    const costo = validarCostoFijo(nuevoCostoTexto.value)
+    if (costo === null) {
+      errorCrear.value = 'Ingresa un costo fijo válido entre $0 y $99,999.'
       return
     }
     cuerpo.costo_fijo = costo
@@ -142,9 +166,9 @@ async function guardarEdicion(opcion: OpcionEntrega) {
   }
 
   if (opcion.tipo === 'costo_fijo') {
-    const costo = Number(editCostoTexto.value)
-    if (editCostoTexto.value.trim() === '' || !Number.isFinite(costo) || costo < 0) {
-      errorTarjeta.value = 'Ingresa un costo fijo válido mayor o igual a 0.'
+    const costo = validarCostoFijo(editCostoTexto.value)
+    if (costo === null) {
+      errorTarjeta.value = 'Ingresa un costo fijo válido entre $0 y $99,999.'
       return
     }
     cuerpo.costo_fijo = costo
@@ -167,7 +191,7 @@ async function guardarEdicion(opcion: OpcionEntrega) {
 }
 
 async function cambiarDisponibilidad(opcion: OpcionEntrega, disponible: boolean) {
-  if (procesandoId.value !== null || eliminando.value) return
+  if (creando.value || procesandoId.value !== null || eliminando.value) return
   const anterior = opcion.activo
   procesandoId.value = opcion.id
   errorTarjetaId.value = opcion.id
@@ -207,7 +231,7 @@ async function confirmarEliminacion() {
     await del(`/mi-taller/opciones-entrega/${objetivo.id}`)
     opciones.value = opciones.value.filter((o) => o.id !== objetivo.id)
     if (editandoId.value === objetivo.id) cerrarEdicion()
-    sincronizarTipoNuevo()
+    sincronizarTipoNuevo(false)
     opcionPorEliminar.value = null
     aviso.value = `Opción "${ETIQUETA_ENTREGA[objetivo.tipo]}" eliminada.`
   } catch (err) {
@@ -235,13 +259,22 @@ onMounted(cargar)
     :pestanas="pestanas"
     etiqueta-pestanas="Secciones del taller"
   >
+    <p v-if="tallerEnRevision" class="aviso aviso--superior" role="status">
+      {{ AVISO_TALLER_EN_REVISION }}
+    </p>
+
     <EstadoCarga v-if="cargando" />
     <MensajeError v-else-if="errorCarga" :error="errorCarga" reintentable @reintentar="cargar" />
 
     <div v-else class="contenido-entregas">
       <p v-if="aviso" class="aviso" role="status">{{ aviso }}</p>
 
-      <form v-if="tiposDisponibles.length > 0" class="tarjeta-form" @submit.prevent="crearOpcion">
+      <form
+        v-if="tiposDisponibles.length > 0"
+        class="tarjeta-form"
+        novalidate
+        @submit.prevent="crearOpcion"
+      >
         <h2 class="tarjeta-form__titulo">Agregar opción de entrega</h2>
 
         <div class="rejilla">
@@ -261,7 +294,8 @@ onMounted(cargar)
               id="nuevo_costo"
               v-model="nuevoCostoTexto"
               type="number"
-              step="0.01"
+              inputmode="decimal"
+              step="any"
               min="0"
               max="99999"
               required
@@ -336,6 +370,7 @@ onMounted(cargar)
           <form
             v-if="editandoId === opcion.id"
             class="edicion"
+            novalidate
             @submit.prevent="guardarEdicion(opcion)"
           >
             <div class="rejilla">
@@ -347,7 +382,8 @@ onMounted(cargar)
                   :id="`edit_costo_${opcion.id}`"
                   v-model="editCostoTexto"
                   type="number"
-                  step="0.01"
+                  inputmode="decimal"
+                  step="any"
                   min="0"
                   max="99999"
                   required
@@ -388,14 +424,14 @@ onMounted(cargar)
             <InterruptorBase
               :model-value="opcion.activo"
               etiqueta="Disponible"
-              :disabled="procesandoId !== null || eliminando"
+              :disabled="creando || procesandoId !== null || eliminando"
               @update:model-value="(disponible) => cambiarDisponibilidad(opcion, disponible)"
             />
 
             <div class="acciones">
               <BotonBase
                 variante="secundario"
-                :disabled="procesandoId !== null || eliminando"
+                :disabled="creando || procesandoId !== null || eliminando"
                 @click="abrirEdicion(opcion)"
               >
                 Editar
@@ -403,7 +439,7 @@ onMounted(cargar)
 
               <BotonBase
                 variante="peligro"
-                :disabled="procesandoId !== null || eliminando"
+                :disabled="creando || procesandoId !== null || eliminando"
                 @click="opcionPorEliminar = opcion"
               >
                 Eliminar
@@ -443,6 +479,10 @@ onMounted(cargar)
   color: var(--color-etiqueta-texto);
   font-size: var(--texto-sm);
   font-weight: 600;
+}
+
+.aviso--superior {
+  margin-bottom: var(--space-4);
 }
 
 .aviso-completo {

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { get, patch } from '@/shared/api/cliente'
 import type { EstadoPedido } from '@/shared/api/tipos'
 import BotonBase from '@/shared/components/BotonBase.vue'
+import DialogoConfirmar from '@/shared/components/DialogoConfirmar.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import LayoutPanel from '@/shared/components/LayoutPanel.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
@@ -12,6 +13,7 @@ import {
   ETIQUETA_ENTREGA,
   ETIQUETA_ESTADO_PAGO,
   ETIQUETA_ESTADO_PEDIDO,
+  URL_HTTP_VALIDA,
   formatearFechaHora,
   pestanasArtesano,
   type CambioEstadoPedido,
@@ -20,10 +22,11 @@ import {
 } from '../tipos'
 
 const sesion = useSesionStore()
-const pestanas = computed(() => pestanasArtesano(sesion.tieneTaller))
+const estadoTaller = computed(() => sesion.usuario?.productor?.estado_verificacion ?? null)
+const pestanas = computed(() => pestanasArtesano(estadoTaller.value))
 
 type FiltroPedido = '' | EstadoPedido
-type AccionPendiente = 'enviado' | 'entregado' | 'cancelado'
+type AccionConfirmable = 'entregado' | 'cancelado'
 
 const FILTROS: { valor: FiltroPedido; etiqueta: string }[] = [
   { valor: '', etiqueta: 'Todos' },
@@ -40,18 +43,44 @@ const pedidos = ref<PedidoTaller[]>([])
 const filtroEstado = ref<FiltroPedido>('')
 const aviso = ref('')
 
-const pedidoActivoId = ref<number | null>(null)
-const accionActiva = ref<AccionPendiente | null>(null)
+const pedidoEnvioId = ref<number | null>(null)
 const guiaTexto = ref('')
 const trackingUrlTexto = ref('')
 const guardandoId = ref<number | null>(null)
 const errorPedidoId = ref<number | null>(null)
 const errorPedido = ref<unknown>(null)
 
+const pedidoPorConfirmar = ref<PedidoTaller | null>(null)
+const accionPorConfirmar = ref<AccionConfirmable | null>(null)
+
+let solicitudPedidos = 0
+
+const tituloDialogo = computed(() => {
+  if (!pedidoPorConfirmar.value || !accionPorConfirmar.value) return ''
+  return accionPorConfirmar.value === 'entregado'
+    ? `¿Confirmar entrega del pedido #${pedidoPorConfirmar.value.id}?`
+    : `¿Cancelar el pedido #${pedidoPorConfirmar.value.id}?`
+})
+
+const mensajeDialogo = computed(() => {
+  if (!pedidoPorConfirmar.value || !accionPorConfirmar.value) return ''
+  if (accionPorConfirmar.value === 'entregado') {
+    return 'El pedido pasará a estado entregado y quedará listo para liquidación.'
+  }
+  if (pedidoPorConfirmar.value.estado === 'pagado') {
+    return 'El pedido se cancelará y las piezas regresarán a tu inventario. El reembolso al comprador no es automático: debes hacerlo desde Mercado Pago.'
+  }
+  return 'El pedido se cancelará y ya no podrá pagarse.'
+})
+
 function claseEstado(estado: EstadoPedido): string {
   if (estado === 'pagado' || estado === 'entregado') return 'insignia--destacada'
   if (estado === 'cancelado') return 'insignia--error'
   return 'insignia--neutra'
+}
+
+function esUrlSegura(url: string | null | undefined): url is string {
+  return typeof url === 'string' && URL_HTTP_VALIDA.test(url)
 }
 
 function direccionCompleta(envio: PedidoEnvio): string {
@@ -60,61 +89,71 @@ function direccionCompleta(envio: PedidoEnvio): string {
     .join(', ')
 }
 
-function abrirAccion(pedidoId: number, accion: AccionPendiente) {
-  pedidoActivoId.value = pedidoId
-  accionActiva.value = accion
+function abrirEnvio(pedidoId: number) {
+  pedidoEnvioId.value = pedidoId
   guiaTexto.value = ''
   trackingUrlTexto.value = ''
   errorPedidoId.value = null
   errorPedido.value = null
 }
 
-function cerrarAccion() {
-  pedidoActivoId.value = null
-  accionActiva.value = null
+function cerrarEnvio() {
+  pedidoEnvioId.value = null
   guiaTexto.value = ''
   trackingUrlTexto.value = ''
 }
 
+function abrirConfirmacion(pedido: PedidoTaller, accion: AccionConfirmable) {
+  if (guardandoId.value !== null) return
+  cerrarEnvio()
+  errorPedidoId.value = null
+  errorPedido.value = null
+  pedidoPorConfirmar.value = pedido
+  accionPorConfirmar.value = accion
+}
+
+function cerrarConfirmacion() {
+  if (guardandoId.value !== null) return
+  pedidoPorConfirmar.value = null
+  accionPorConfirmar.value = null
+}
+
 async function cargar() {
+  const idSolicitud = ++solicitudPedidos
   cargando.value = true
   errorCarga.value = null
-  cerrarAccion()
+  cerrarEnvio()
+  pedidoPorConfirmar.value = null
+  accionPorConfirmar.value = null
+
   try {
-    pedidos.value = await get<PedidoTaller[]>(
+    const lista = await get<PedidoTaller[]>(
       '/mi-taller/pedidos',
       filtroEstado.value ? { estado: filtroEstado.value } : undefined,
     )
+    if (idSolicitud !== solicitudPedidos) return
+    pedidos.value = lista
   } catch (err) {
+    if (idSolicitud !== solicitudPedidos) return
     errorCarga.value = err
   } finally {
-    cargando.value = false
+    if (idSolicitud === solicitudPedidos) cargando.value = false
   }
 }
 
 function cambiarFiltro(valor: FiltroPedido) {
-  if (filtroEstado.value === valor) return
+  if (filtroEstado.value === valor || guardandoId.value !== null) return
   filtroEstado.value = valor
   aviso.value = ''
   void cargar()
 }
 
-async function confirmarCambioEstado(pedido: PedidoTaller) {
-  if (!accionActiva.value || guardandoId.value !== null) return
+async function aplicarCambioEstado(pedido: PedidoTaller, cuerpo: CambioEstadoPedido): Promise<boolean> {
   errorPedidoId.value = pedido.id
   errorPedido.value = null
   aviso.value = ''
-
-  // La API solo permite enviar guia y tracking_url en la transición hacia 'enviado' (sin cadenas vacías)
-  const cuerpo: CambioEstadoPedido = { estado: accionActiva.value }
-  if (accionActiva.value === 'enviado') {
-    const guia = guiaTexto.value.trim()
-    const tracking = trackingUrlTexto.value.trim()
-    if (guia) cuerpo.guia = guia
-    if (tracking) cuerpo.tracking_url = tracking
-  }
-
   guardandoId.value = pedido.id
+
   try {
     const actualizado = await patch<PedidoTaller>(`/mi-taller/pedidos/${pedido.id}`, cuerpo)
     if (filtroEstado.value && actualizado.estado !== filtroEstado.value) {
@@ -124,12 +163,49 @@ async function confirmarCambioEstado(pedido: PedidoTaller) {
       pedidos.value = pedidos.value.map((p) => (p.id === actualizado.id ? actualizado : p))
       aviso.value = `Pedido #${actualizado.id} actualizado a "${ETIQUETA_ESTADO_PEDIDO[actualizado.estado]}".`
     }
-    cerrarAccion()
+    errorPedidoId.value = null
+    return true
   } catch (err) {
     errorPedido.value = err
+    return false
   } finally {
     guardandoId.value = null
   }
+}
+
+async function confirmarEnvio(pedido: PedidoTaller) {
+  if (guardandoId.value !== null) return
+  errorPedidoId.value = pedido.id
+  errorPedido.value = null
+
+  // La API solo permite enviar guia y tracking_url en la transición hacia 'enviado' (sin cadenas vacías)
+  const cuerpo: CambioEstadoPedido = { estado: 'enviado' }
+  if (pedido.envio?.tipo !== 'recoger_taller') {
+    const guia = guiaTexto.value.trim()
+    const tracking = trackingUrlTexto.value.trim()
+    if (guia.length > 60) {
+      errorPedido.value = 'El número de guía no puede pasar de 60 caracteres.'
+      return
+    }
+    if (tracking && !URL_HTTP_VALIDA.test(tracking)) {
+      errorPedido.value = 'El enlace de rastreo debe empezar con http:// o https://.'
+      return
+    }
+    if (guia) cuerpo.guia = guia
+    if (tracking) cuerpo.tracking_url = tracking
+  }
+
+  const exito = await aplicarCambioEstado(pedido, cuerpo)
+  if (exito) cerrarEnvio()
+}
+
+async function confirmarDialogo() {
+  if (!pedidoPorConfirmar.value || !accionPorConfirmar.value || guardandoId.value !== null) return
+  const pedido = pedidoPorConfirmar.value
+  const accion = accionPorConfirmar.value
+  await aplicarCambioEstado(pedido, { estado: accion })
+  pedidoPorConfirmar.value = null
+  accionPorConfirmar.value = null
 }
 
 onMounted(cargar)
@@ -143,7 +219,6 @@ onMounted(cargar)
     :pestanas="pestanas"
     etiqueta-pestanas="Secciones del taller"
   >
-
     <div class="filtros" role="group" aria-label="Filtrar pedidos por estado">
       <button
         v-for="filtro in FILTROS"
@@ -151,6 +226,7 @@ onMounted(cargar)
         type="button"
         class="filtro"
         :class="{ 'filtro--activo': filtroEstado === filtro.valor }"
+        :aria-pressed="filtroEstado === filtro.valor"
         @click="cambiarFiltro(filtro.valor)"
       >
         {{ filtro.etiqueta }}
@@ -195,25 +271,35 @@ onMounted(cargar)
 
           <div class="bloque">
             <h3>Entrega</h3>
-            <p>{{ ETIQUETA_ENTREGA[pedido.envio.tipo] }}</p>
-            <p v-if="pedido.envio.paqueteria" class="texto-secundario">
-              {{ pedido.envio.paqueteria }}
-              <span v-if="pedido.envio.servicio">&middot; {{ pedido.envio.servicio }}</span>
-            </p>
-            <p v-if="pedido.envio.destinatario" class="texto-secundario">
-              {{ pedido.envio.destinatario }}
-              <span v-if="pedido.envio.telefono">&middot; {{ pedido.envio.telefono }}</span>
-            </p>
-            <p v-if="direccionCompleta(pedido.envio)" class="texto-secundario">
-              {{ direccionCompleta(pedido.envio) }}
-            </p>
-            <p v-if="pedido.envio.guia" class="guia">
-              Guía: <strong>{{ pedido.envio.guia }}</strong>
-              <template v-if="pedido.envio.tracking_url">
-                &middot;
-                <a :href="pedido.envio.tracking_url" target="_blank" rel="noopener">Rastrear envío</a>
-              </template>
-            </p>
+            <template v-if="pedido.envio">
+              <p>{{ ETIQUETA_ENTREGA[pedido.envio.tipo] }}</p>
+              <p v-if="pedido.envio.paqueteria" class="texto-secundario">
+                {{ pedido.envio.paqueteria }}
+                <span v-if="pedido.envio.servicio">&middot; {{ pedido.envio.servicio }}</span>
+              </p>
+              <p v-if="pedido.envio.destinatario" class="texto-secundario">
+                {{ pedido.envio.destinatario }}
+                <span v-if="pedido.envio.telefono">&middot; {{ pedido.envio.telefono }}</span>
+              </p>
+              <p v-if="direccionCompleta(pedido.envio)" class="texto-secundario">
+                {{ direccionCompleta(pedido.envio) }}
+              </p>
+              <p
+                v-if="pedido.envio.guia || esUrlSegura(pedido.envio.tracking_url)"
+                class="guia"
+              >
+                <template v-if="pedido.envio.guia">
+                  Guía: <strong>{{ pedido.envio.guia }}</strong>
+                </template>
+                <template v-if="esUrlSegura(pedido.envio.tracking_url)">
+                  <template v-if="pedido.envio.guia"> &middot; </template>
+                  <a :href="pedido.envio.tracking_url" target="_blank" rel="noopener noreferrer">
+                    Rastrear envío
+                  </a>
+                </template>
+              </p>
+            </template>
+            <p v-else class="texto-secundario">Sin datos de entrega registrados.</p>
           </div>
         </div>
 
@@ -242,12 +328,18 @@ onMounted(cargar)
         <MensajeError v-if="errorPedidoId === pedido.id && errorPedido" :error="errorPedido" />
 
         <form
-          v-if="pedidoActivoId === pedido.id && accionActiva === 'enviado'"
+          v-if="pedidoEnvioId === pedido.id"
           class="panel-accion"
-          @submit.prevent="confirmarCambioEstado(pedido)"
+          novalidate
+          @submit.prevent="confirmarEnvio(pedido)"
         >
           <p class="panel-accion__titulo">Marcar pedido #{{ pedido.id }} como enviado</p>
-          <div class="rejilla-envio">
+
+          <p v-if="pedido.envio?.tipo === 'recoger_taller'" class="texto-secundario">
+            Este pedido es para recoger en tu taller; no requiere guía ni enlace de rastreo.
+          </p>
+
+          <div v-else class="rejilla-envio">
             <div class="campo">
               <label :for="`guia_${pedido.id}`" class="campo__etiqueta">
                 Número de guía (opcional)
@@ -283,47 +375,12 @@ onMounted(cargar)
             <BotonBase
               variante="secundario"
               :disabled="guardandoId === pedido.id"
-              @click="cerrarAccion"
+              @click="cerrarEnvio"
             >
               Cancelar
             </BotonBase>
           </div>
         </form>
-
-        <div
-          v-else-if="
-            pedidoActivoId === pedido.id &&
-            (accionActiva === 'entregado' || accionActiva === 'cancelado')
-          "
-          class="panel-accion"
-        >
-          <p class="panel-accion__titulo">
-            {{
-              accionActiva === 'entregado'
-                ? `¿Confirmas que el pedido #${pedido.id} ya fue entregado?`
-                : `¿Cancelar el pedido #${pedido.id}?`
-            }}
-          </p>
-          <p v-if="accionActiva === 'cancelado' && pedido.estado === 'pagado'" class="texto-secundario">
-            El pedido ya estaba pagado; al cancelarlo se devolverá el stock a tus productos.
-          </p>
-          <div class="acciones">
-            <BotonBase
-              variante="comprar"
-              :cargando="guardandoId === pedido.id"
-              @click="confirmarCambioEstado(pedido)"
-            >
-              {{ accionActiva === 'entregado' ? 'Confirmar entrega' : 'Confirmar cancelación' }}
-            </BotonBase>
-            <BotonBase
-              variante="secundario"
-              :disabled="guardandoId === pedido.id"
-              @click="cerrarAccion"
-            >
-              Volver
-            </BotonBase>
-          </div>
-        </div>
 
         <!-- Transiciones válidas en backend: pendiente_pago→cancelado, pagado→enviado|cancelado, enviado→entregado -->
         <div
@@ -337,7 +394,8 @@ onMounted(cargar)
           <BotonBase
             v-if="pedido.estado === 'pagado'"
             variante="comprar"
-            @click="abrirAccion(pedido.id, 'enviado')"
+            :disabled="guardandoId !== null"
+            @click="abrirEnvio(pedido.id)"
           >
             Marcar como enviado
           </BotonBase>
@@ -345,7 +403,8 @@ onMounted(cargar)
           <BotonBase
             v-if="pedido.estado === 'enviado'"
             variante="comprar"
-            @click="abrirAccion(pedido.id, 'entregado')"
+            :disabled="guardandoId !== null"
+            @click="abrirConfirmacion(pedido, 'entregado')"
           >
             Marcar como entregado
           </BotonBase>
@@ -353,13 +412,26 @@ onMounted(cargar)
           <BotonBase
             v-if="pedido.estado === 'pagado' || pedido.estado === 'pendiente_pago'"
             variante="secundario"
-            @click="abrirAccion(pedido.id, 'cancelado')"
+            :disabled="guardandoId !== null"
+            @click="abrirConfirmacion(pedido, 'cancelado')"
           >
             Cancelar pedido
           </BotonBase>
         </div>
       </li>
     </ul>
+
+    <DialogoConfirmar
+      :abierto="pedidoPorConfirmar !== null"
+      :titulo="tituloDialogo"
+      :mensaje="mensajeDialogo"
+      :texto-confirmar="accionPorConfirmar === 'cancelado' ? 'Cancelar pedido' : 'Confirmar entrega'"
+      texto-cancelar="Volver"
+      :peligroso="accionPorConfirmar === 'cancelado'"
+      :cargando="guardandoId !== null"
+      @confirmar="confirmarDialogo"
+      @cancelar="cerrarConfirmacion"
+    />
   </LayoutPanel>
 </template>
 
@@ -486,7 +558,9 @@ onMounted(cargar)
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
   font-size: var(--texto-sm);
+  overflow-wrap: break-word;
 }
 
 .bloque h3 {
@@ -508,6 +582,7 @@ onMounted(cargar)
 
 .guia {
   margin-top: var(--space-1);
+  overflow-wrap: break-word;
 }
 
 .productos {
@@ -605,6 +680,7 @@ onMounted(cargar)
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .campo__etiqueta {
@@ -613,6 +689,8 @@ onMounted(cargar)
 }
 
 .campo__input {
+  width: 100%;
+  min-width: 0;
   min-height: var(--alto-control);
   padding: var(--space-2) var(--space-3);
   border: var(--borde-fino) solid var(--color-linea);

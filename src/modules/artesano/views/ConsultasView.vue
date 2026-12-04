@@ -14,44 +14,64 @@ import {
 } from '../tipos'
 
 const sesion = useSesionStore()
-const pestanas = computed(() => pestanasArtesano(sesion.tieneTaller))
+const estadoTaller = computed(() => sesion.usuario?.productor?.estado_verificacion ?? null)
+const pestanas = computed(() => pestanasArtesano(estadoTaller.value))
 
 const cargando = ref(true)
+const cargandoFiltro = ref(false)
 const errorCarga = ref<unknown>(null)
+const errorFiltro = ref<unknown>(null)
 const datos = ref<RespuestaConsultasTaller>({
   total: 0,
   por_producto: [],
   consultas: [],
 })
+const yaCargo = ref(false)
 const productoFiltroId = ref<number | null>(null)
+let solicitudConsultas = 0
 
-const productoSeleccionado = computed(() =>
-  datos.value.por_producto.find((p) => p.producto_id === productoFiltroId.value) ?? null,
+const productoSeleccionado = computed(
+  () => datos.value.por_producto.find((p) => p.producto_id === productoFiltroId.value) ?? null,
 )
 
-async function cargar() {
-  cargando.value = true
-  errorCarga.value = null
+async function cargar(esFiltro = false) {
+  const idSolicitud = ++solicitudConsultas
+  if (esFiltro && yaCargo.value) {
+    cargandoFiltro.value = true
+    errorFiltro.value = null
+  } else {
+    cargando.value = true
+    errorCarga.value = null
+  }
+
   try {
     // El filtro producto_id solo filtra 'consultas'; 'total' y 'por_producto' mantienen el resumen global
-    datos.value = await get<RespuestaConsultasTaller>(
+    const respuesta = await get<RespuestaConsultasTaller>(
       '/mi-taller/consultas',
       productoFiltroId.value !== null ? { producto_id: productoFiltroId.value } : undefined,
     )
+    if (idSolicitud !== solicitudConsultas) return
+    datos.value = respuesta
+    yaCargo.value = true
   } catch (err) {
-    errorCarga.value = err
+    if (idSolicitud !== solicitudConsultas) return
+    if (esFiltro && yaCargo.value) errorFiltro.value = err
+    else errorCarga.value = err
   } finally {
-    cargando.value = false
+    if (idSolicitud === solicitudConsultas) {
+      cargando.value = false
+      cargandoFiltro.value = false
+    }
   }
 }
 
 function seleccionarProducto(productoId: number | null) {
   const nuevo = productoFiltroId.value === productoId ? null : productoId
   productoFiltroId.value = nuevo
-  void cargar()
+  void cargar(true)
 }
 
-onMounted(cargar)
+onMounted(() => cargar(false))
 </script>
 
 <template>
@@ -64,7 +84,7 @@ onMounted(cargar)
   >
 
     <EstadoCarga v-if="cargando" />
-    <MensajeError v-else-if="errorCarga" :error="errorCarga" reintentable @reintentar="cargar" />
+    <MensajeError v-else-if="errorCarga" :error="errorCarga" reintentable @reintentar="cargar(false)" />
 
     <div v-else-if="datos.total === 0" class="vacio">
       <p>Aún no has recibido consultas por WhatsApp en tus productos.</p>
@@ -97,6 +117,7 @@ onMounted(cargar)
               type="button"
               class="producto-tarjeta"
               :class="{ 'producto-tarjeta--activo': productoFiltroId === item.producto_id }"
+              :aria-pressed="productoFiltroId === item.producto_id"
               @click="seleccionarProducto(item.producto_id)"
             >
               <div class="producto-tarjeta__cabecera">
@@ -125,7 +146,14 @@ onMounted(cargar)
           </h2>
         </div>
 
-        <p v-if="datos.consultas.length === 0" class="vacio-lista">
+        <EstadoCarga v-if="cargandoFiltro" texto="Actualizando consultas…" />
+        <MensajeError
+          v-else-if="errorFiltro"
+          :error="errorFiltro"
+          reintentable
+          @reintentar="cargar(true)"
+        />
+        <p v-else-if="datos.consultas.length === 0" class="vacio-lista">
           No hay consultas recientes para este filtro.
         </p>
 
@@ -246,6 +274,12 @@ onMounted(cargar)
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-2);
+}
+
+.producto-tarjeta__cabecera strong,
+.consulta__info strong {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .conteo {

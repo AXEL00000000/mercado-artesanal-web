@@ -13,12 +13,25 @@ import PanelLateral from '@/shared/components/PanelLateral.vue'
 import { formatearPrecio } from '@/shared/utils/formato'
 import { useSesionStore } from '@/stores/sesion'
 import GestorImagenesProducto from '../components/GestorImagenesProducto.vue'
-import { pestanasArtesano, type ProductoEntrada } from '../tipos'
+import {
+  AVISO_TALLER_EN_REVISION,
+  numeroOpcional,
+  pestanasArtesano,
+  type ProductoEntrada,
+} from '../tipos'
 
 type FiltroEstado = 'todos' | 'activos' | 'inactivos'
 
+const PRECIO_MAXIMO = 99999999.99
+const ENTERO_MAXIMO = 2147483647
+const MEDIDA_MAXIMA = 100000
+
 const sesion = useSesionStore()
-const pestanas = computed(() => pestanasArtesano(sesion.tieneTaller))
+const estadoTaller = computed(() => sesion.usuario?.productor?.estado_verificacion ?? null)
+const pestanas = computed(() => pestanasArtesano(estadoTaller.value))
+const tallerEnRevision = computed(
+  () => estadoTaller.value === 'pendiente' || estadoTaller.value === 'rechazado',
+)
 
 const cargando = ref(true)
 const errorCarga = ref<unknown>(null)
@@ -39,20 +52,21 @@ const formProducto = ref<HTMLFormElement | null>(null)
 const nombre = ref('')
 const categoriaId = ref<number | ''>('')
 const modoVenta = ref<ModoVenta>('fijo')
-const precioTexto = ref('')
-const stockTexto = ref('')
+const precioTexto = ref<string | number>('')
+const stockTexto = ref<string | number>('')
 const descripcion = ref('')
 const material = ref('')
 const tecnica = ref('')
-const pesoGTexto = ref('')
-const altoCmTexto = ref('')
-const anchoCmTexto = ref('')
-const largoCmTexto = ref('')
+const pesoGTexto = ref<string | number>('')
+const altoCmTexto = ref<string | number>('')
+const anchoCmTexto = ref<string | number>('')
+const largoCmTexto = ref<string | number>('')
 
 const productoFotosId = ref<number | null>(null)
 const cargandoFotos = ref(false)
 const errorFotos = ref<unknown>(null)
 const imagenesActivas = ref<ImagenProducto[]>([])
+let solicitudFotos = 0
 
 const productoPorEliminar = ref<MiProducto | null>(null)
 const eliminando = ref(false)
@@ -149,22 +163,26 @@ function enviarFormularioProducto() {
 
 async function abrirFotos(productoId: number, mantenerAbierto = false) {
   if (!mantenerAbierto && productoFotosId.value === productoId) {
+    solicitudFotos += 1
     productoFotosId.value = null
     return
   }
 
   // Se consulta el detalle individual porque el listado general no incluye imagenes[]
+  const idSolicitud = ++solicitudFotos
   productoFotosId.value = productoId
   cargandoFotos.value = true
   errorFotos.value = null
   imagenesActivas.value = []
   try {
     const detalle = await get<MiProducto>(`/mi-taller/productos/${productoId}`)
+    if (idSolicitud !== solicitudFotos || productoFotosId.value !== productoId) return
     imagenesActivas.value = detalle.imagenes ?? []
   } catch (err) {
+    if (idSolicitud !== solicitudFotos || productoFotosId.value !== productoId) return
     errorFotos.value = err
   } finally {
-    cargandoFotos.value = false
+    if (idSolicitud === solicitudFotos) cargandoFotos.value = false
   }
 }
 
@@ -176,10 +194,24 @@ function actualizarImagenes(productoId: number, nuevas: ImagenProducto[]) {
   )
 }
 
-function numeroOpcional(texto: string): number | null {
-  const limpio = texto.trim()
-  if (!limpio) return null
-  return Number(limpio)
+function tieneAlfanumerico(texto: string): boolean {
+  const normalizado = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return /[a-zA-Z0-9]/.test(normalizado)
+}
+
+function validarMedidaOpcional(
+  valor: string | number,
+  etiqueta: string,
+): { ok: true; numero: number | null } | { ok: false; error: string } {
+  const numero = numeroOpcional(valor)
+  if (numero === null) return { ok: true, numero: null }
+  if (!Number.isFinite(numero) || numero <= 0 || numero >= MEDIDA_MAXIMA) {
+    return {
+      ok: false,
+      error: `${etiqueta} debe ser mayor a 0 y menor a ${MEDIDA_MAXIMA} cm.`,
+    }
+  }
+  return { ok: true, numero }
 }
 
 async function cargar() {
@@ -204,14 +236,28 @@ async function guardar() {
   errorFormulario.value = null
   aviso.value = ''
 
+  const nombreLimpio = nombre.value.trim()
+  if (!nombreLimpio) {
+    errorFormulario.value = 'El nombre del producto es obligatorio.'
+    return
+  }
+  if (nombreLimpio.length > 150) {
+    errorFormulario.value = 'El nombre del producto no puede pasar de 150 caracteres.'
+    return
+  }
+  if (!tieneAlfanumerico(nombreLimpio)) {
+    errorFormulario.value = 'El nombre del producto debe incluir letras o números.'
+    return
+  }
+
   if (categoriaId.value === '') {
     errorFormulario.value = 'Selecciona una categoría.'
     return
   }
 
-  const precio = Number(precioTexto.value)
-  if (!Number.isFinite(precio) || precio <= 0) {
-    errorFormulario.value = 'Ingresa un precio mayor a 0.'
+  const precio = numeroOpcional(precioTexto.value)
+  if (precio === null || !Number.isFinite(precio) || precio <= 0 || precio > PRECIO_MAXIMO) {
+    errorFormulario.value = 'Ingresa un precio válido mayor a 0.'
     return
   }
 
@@ -221,20 +267,58 @@ async function guardar() {
     errorFormulario.value = 'En productos de precio fijo la existencia es obligatoria.'
     return
   }
+  if (stock !== null && (!Number.isInteger(stock) || stock < 0 || stock > ENTERO_MAXIMO)) {
+    errorFormulario.value = 'La existencia debe ser un número entero mayor o igual a 0.'
+    return
+  }
+
+  const materialLimpio = material.value.trim() || null
+  if (materialLimpio && materialLimpio.length > 150) {
+    errorFormulario.value = 'El material no puede pasar de 150 caracteres.'
+    return
+  }
+
+  const tecnicaLimpia = tecnica.value.trim() || null
+  if (tecnicaLimpia && tecnicaLimpia.length > 150) {
+    errorFormulario.value = 'La técnica no puede pasar de 150 caracteres.'
+    return
+  }
+
+  const pesoG = numeroOpcional(pesoGTexto.value)
+  if (pesoG !== null && (!Number.isInteger(pesoG) || pesoG <= 0 || pesoG > ENTERO_MAXIMO)) {
+    errorFormulario.value = 'El peso en gramos debe ser un número entero mayor a 0.'
+    return
+  }
+
+  const alto = validarMedidaOpcional(altoCmTexto.value, 'El alto')
+  if (!alto.ok) {
+    errorFormulario.value = alto.error
+    return
+  }
+  const ancho = validarMedidaOpcional(anchoCmTexto.value, 'El ancho')
+  if (!ancho.ok) {
+    errorFormulario.value = ancho.error
+    return
+  }
+  const largo = validarMedidaOpcional(largoCmTexto.value, 'El largo')
+  if (!largo.ok) {
+    errorFormulario.value = largo.error
+    return
+  }
 
   const cuerpo: ProductoEntrada = {
     categoria_id: Number(categoriaId.value),
-    nombre: nombre.value.trim(),
+    nombre: nombreLimpio,
     modo_venta: modoVenta.value,
     precio,
     stock,
     descripcion: descripcion.value.trim() || null,
-    material: material.value.trim() || null,
-    tecnica: tecnica.value.trim() || null,
-    peso_g: numeroOpcional(pesoGTexto.value),
-    alto_cm: numeroOpcional(altoCmTexto.value),
-    ancho_cm: numeroOpcional(anchoCmTexto.value),
-    largo_cm: numeroOpcional(largoCmTexto.value),
+    material: materialLimpio,
+    tecnica: tecnicaLimpia,
+    peso_g: pesoG,
+    alto_cm: alto.numero,
+    ancho_cm: ancho.numero,
+    largo_cm: largo.numero,
   }
 
   guardando.value = true
@@ -326,6 +410,10 @@ function resumenMedidas(producto: MiProducto): string {
   const { alto, ancho, largo } = producto.medidas_cm
   if (alto !== null && ancho !== null && largo !== null) {
     partes.push(`${alto} × ${ancho} × ${largo} cm`)
+  } else {
+    if (alto !== null) partes.push(`Alto ${alto} cm`)
+    if (ancho !== null) partes.push(`Ancho ${ancho} cm`)
+    if (largo !== null) partes.push(`Largo ${largo} cm`)
   }
   if (producto.peso_g !== null) partes.push(`${producto.peso_g} g`)
   return partes.join(' · ')
@@ -346,6 +434,8 @@ onMounted(cargar)
       <BotonBase variante="comprar" @click="abrirNuevo">Nuevo producto</BotonBase>
     </template>
 
+    <p v-if="tallerEnRevision" class="aviso" role="status">{{ AVISO_TALLER_EN_REVISION }}</p>
+
     <EstadoCarga v-if="cargando" />
     <MensajeError v-else-if="errorCarga" :error="errorCarga" reintentable @reintentar="cargar" />
 
@@ -356,6 +446,7 @@ onMounted(cargar)
             type="button"
             class="filtro"
             :class="{ 'filtro--activo': filtro === 'todos' }"
+            :aria-pressed="filtro === 'todos'"
             @click="filtro = 'todos'"
           >
             Todos ({{ conteos.todos }})
@@ -364,6 +455,7 @@ onMounted(cargar)
             type="button"
             class="filtro"
             :class="{ 'filtro--activo': filtro === 'activos' }"
+            :aria-pressed="filtro === 'activos'"
             @click="filtro = 'activos'"
           >
             Visibles ({{ conteos.activos }})
@@ -372,6 +464,7 @@ onMounted(cargar)
             type="button"
             class="filtro"
             :class="{ 'filtro--activo': filtro === 'inactivos' }"
+            :aria-pressed="filtro === 'inactivos'"
             @click="filtro = 'inactivos'"
           >
             Ocultos ({{ conteos.inactivos }})
@@ -493,7 +586,7 @@ onMounted(cargar)
       :bloqueado="guardando"
       @cerrar="alCerrarPanel"
     >
-      <form ref="formProducto" class="formulario-panel" @submit.prevent="guardar">
+      <form ref="formProducto" class="formulario-panel" novalidate @submit.prevent="guardar">
         <div class="rejilla">
           <div class="campo campo--ancho">
             <label for="prod_nombre" class="campo__etiqueta">Nombre del producto *</label>
@@ -510,12 +603,21 @@ onMounted(cargar)
 
           <div class="campo campo--ancho">
             <label for="prod_categoria" class="campo__etiqueta">Categoría *</label>
-            <select id="prod_categoria" v-model="categoriaId" required class="campo__input">
+            <select
+              id="prod_categoria"
+              v-model="categoriaId"
+              required
+              :disabled="categorias.length === 0"
+              class="campo__input"
+            >
               <option disabled value="">Selecciona una categoría</option>
               <option v-for="cat in categorias" :key="cat.id" :value="cat.id">
                 {{ cat.nombre }}
               </option>
             </select>
+            <p v-if="categorias.length === 0" class="campo__ayuda">
+              No hay categorías disponibles en este momento.
+            </p>
           </div>
 
           <div class="campo campo--ancho">
@@ -534,7 +636,8 @@ onMounted(cargar)
               id="prod_precio"
               v-model="precioTexto"
               type="number"
-              step="0.01"
+              inputmode="decimal"
+              step="any"
               min="0.01"
               required
               placeholder="1200"
@@ -552,6 +655,7 @@ onMounted(cargar)
               id="prod_stock"
               v-model="stockTexto"
               type="number"
+              inputmode="numeric"
               step="1"
               min="0"
               :required="modoVenta === 'fijo'"
@@ -607,6 +711,7 @@ onMounted(cargar)
                 id="prod_peso"
                 v-model="pesoGTexto"
                 type="number"
+                inputmode="numeric"
                 step="1"
                 min="1"
                 placeholder="2500"
@@ -620,7 +725,8 @@ onMounted(cargar)
                 id="prod_alto"
                 v-model="altoCmTexto"
                 type="number"
-                step="0.1"
+                inputmode="decimal"
+                step="any"
                 min="0.1"
                 placeholder="32"
                 class="campo__input"
@@ -633,7 +739,8 @@ onMounted(cargar)
                 id="prod_ancho"
                 v-model="anchoCmTexto"
                 type="number"
-                step="0.1"
+                inputmode="decimal"
+                step="any"
                 min="0.1"
                 placeholder="22"
                 class="campo__input"
@@ -646,7 +753,8 @@ onMounted(cargar)
                 id="prod_largo"
                 v-model="largoCmTexto"
                 type="number"
-                step="0.1"
+                inputmode="decimal"
+                step="any"
                 min="0.1"
                 placeholder="22"
                 class="campo__input"
@@ -768,6 +876,11 @@ onMounted(cargar)
 .campo__etiqueta {
   font-size: var(--texto-sm);
   font-weight: 600;
+}
+
+.campo__ayuda {
+  color: var(--color-texto-secundario);
+  font-size: var(--texto-xs);
 }
 
 .campo__input {
