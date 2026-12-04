@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useCarritoStore } from '@/stores/carrito'
 import { get, post } from '@/shared/api/cliente'
 import { formatearPrecio } from '@/shared/utils/formato'
+import type { RespuestaPago } from '@/shared/api/tipos'
 import BotonBase from '@/shared/components/BotonBase.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
@@ -34,10 +35,12 @@ interface RespuestaPedido {
   estado: string
 }
 
-interface RespuestaPago {
-  pago_id: number
-  pedido_id: number
-  checkout_url: string
+interface RespuestaCP {
+  cp: string
+  estado: string
+  ciudad: string
+  municipio: string
+  colonias: string[]
 }
 
 const router = useRouter()
@@ -57,6 +60,11 @@ const direccion = ref({
   entidad_federativa: '',
   cp: '',
 })
+
+const buscandoCP = ref(false)
+const errorCP = ref<string | null>(null)
+const coloniasDisponibles = ref<string[]>([])
+const cpValido = ref(false)
 
 const cotizando = ref(false)
 const errorCotizacion = ref<unknown>(null)
@@ -106,6 +114,27 @@ watch(opcionSeleccionada, () => {
   errorCotizacion.value = null
 })
 
+watch(() => direccion.value.cp, (nuevoCP) => {
+  if (/^\d{5}$/.test(nuevoCP)) {
+    buscarCP(nuevoCP)
+  } else {
+    cpValido.value = false
+    coloniasDisponibles.value = []
+    direccion.value.ciudad = ''
+    direccion.value.entidad_federativa = ''
+    direccion.value.colonia = ''
+    errorCP.value = null
+    opcionesCotizadas.value = []
+    paqueteriaSeleccionada.value = null
+  }
+})
+
+watch(() => direccion.value.colonia, (nuevaColonia) => {
+  if (nuevaColonia && cpValido.value && esEnvia.value && opcionesCotizadas.value.length === 0) {
+    cotizar()
+  }
+})
+
 onMounted(async () => {
   if (carrito.items.length === 0) {
     router.replace({ name: 'carrito' })
@@ -124,6 +153,29 @@ onMounted(async () => {
     cargando.value = false
   }
 })
+
+async function buscarCP(cp: string) {
+  buscandoCP.value = true
+  errorCP.value = null
+  try {
+    const resp = await get<RespuestaCP>(`/envios/codigo-postal/${cp}`)
+    if (direccion.value.cp !== cp) return
+    direccion.value.ciudad = resp.ciudad
+    direccion.value.entidad_federativa = resp.estado
+    coloniasDisponibles.value = resp.colonias
+    cpValido.value = true
+    direccion.value.colonia = ''
+  } catch {
+    if (direccion.value.cp !== cp) return
+    errorCP.value = 'Código postal no encontrado'
+    cpValido.value = false
+    coloniasDisponibles.value = []
+    direccion.value.ciudad = ''
+    direccion.value.entidad_federativa = ''
+  } finally {
+    buscandoCP.value = false
+  }
+}
 
 async function cotizar() {
   if (!opcionSeleccionada.value || !direccion.value.cp) return
@@ -266,38 +318,95 @@ async function confirmarPedido() {
         <h2 class="checkout__subtitulo">Dirección de envío</h2>
         <div class="form-grid">
           <div class="campo">
-            <label for="destinatario" class="campo__etiqueta">Destinatario</label>
-            <input id="destinatario" v-model="direccion.destinatario" type="text" class="campo__input" />
+            <label for="cp" class="campo__etiqueta">Código postal</label>
+            <div class="campo__grupo">
+              <input
+                id="cp"
+                v-model="direccion.cp"
+                type="text"
+                inputmode="numeric"
+                maxlength="5"
+                placeholder="Ej. 68000"
+                class="campo__input"
+                :class="{ 'campo__input--error': errorCP }"
+              />
+              <span v-if="buscandoCP" class="campo__indicador">Buscando…</span>
+            </div>
+            <span v-if="errorCP" class="campo__mensaje-error">{{ errorCP }}</span>
           </div>
+
           <div class="campo">
-            <label for="telefono" class="campo__etiqueta">Teléfono</label>
-            <input id="telefono" v-model="direccion.telefono" type="tel" class="campo__input" />
+            <label for="colonia" class="campo__etiqueta">Colonia</label>
+            <select
+              v-if="coloniasDisponibles.length > 0"
+              id="colonia"
+              v-model="direccion.colonia"
+              class="campo__input campo__select"
+            >
+              <option value="" disabled>Selecciona una colonia</option>
+              <option v-for="col in coloniasDisponibles" :key="col" :value="col">
+                {{ col }}
+              </option>
+            </select>
+            <input
+              v-else
+              id="colonia"
+              v-model="direccion.colonia"
+              type="text"
+              class="campo__input"
+              placeholder="Escribe tu CP primero"
+              :disabled="!cpValido"
+            />
           </div>
+
           <div class="campo campo--ancho">
             <label for="calle" class="campo__etiqueta">Calle y número</label>
             <input id="calle" v-model="direccion.calle" type="text" class="campo__input" />
           </div>
-          <div class="campo">
-            <label for="colonia" class="campo__etiqueta">Colonia</label>
-            <input id="colonia" v-model="direccion.colonia" type="text" class="campo__input" />
-          </div>
+
           <div class="campo">
             <label for="ciudad" class="campo__etiqueta">Ciudad</label>
-            <input id="ciudad" v-model="direccion.ciudad" type="text" class="campo__input" />
+            <input
+              id="ciudad"
+              v-model="direccion.ciudad"
+              type="text"
+              class="campo__input campo__input--auto"
+              readonly
+              tabindex="-1"
+            />
           </div>
           <div class="campo">
             <label for="entidad" class="campo__etiqueta">Estado</label>
-            <input id="entidad" v-model="direccion.entidad_federativa" type="text" class="campo__input" />
+            <input
+              id="entidad"
+              v-model="direccion.entidad_federativa"
+              type="text"
+              class="campo__input campo__input--auto"
+              readonly
+              tabindex="-1"
+            />
+          </div>
+
+          <div class="campo">
+            <label for="destinatario" class="campo__etiqueta">¿Quién recibe?</label>
+            <input
+              id="destinatario"
+              v-model="direccion.destinatario"
+              type="text"
+              class="campo__input"
+              placeholder="Nombre de quien recibe el paquete"
+            />
           </div>
           <div class="campo">
-            <label for="cp" class="campo__etiqueta">Código postal</label>
+            <label for="telefono" class="campo__etiqueta">Teléfono</label>
             <input
-              id="cp"
-              v-model="direccion.cp"
-              type="text"
+              id="telefono"
+              v-model="direccion.telefono"
+              type="tel"
               inputmode="numeric"
-              maxlength="5"
               class="campo__input"
+              placeholder="10 dígitos"
+              @input="direccion.telefono = direccion.telefono.replace(/\D/g, '')"
             />
           </div>
         </div>
@@ -307,7 +416,7 @@ async function confirmarPedido() {
           <BotonBase
             variante="secundario"
             :cargando="cotizando"
-            :disabled="!direccion.cp || direccion.cp.length < 5"
+            :disabled="!cpValido"
             @click="cotizar"
           >
             Cotizar envío
@@ -346,7 +455,7 @@ async function confirmarPedido() {
         <textarea
           v-model="nota"
           class="campo__input campo__textarea"
-          rows="2"
+          rows="3"
           placeholder="Instrucciones especiales, envolver para regalo..."
         />
       </div>
@@ -486,7 +595,7 @@ async function confirmarPedido() {
   border-radius: var(--radius-control);
   background: var(--color-superficie);
   cursor: pointer;
-  transition: border-color 0.15s;
+  transition: border-color var(--duracion-rapida);
 }
 
 .opcion-entrega--activa {
@@ -546,7 +655,7 @@ async function confirmarPedido() {
   font-family: var(--font-texto);
   font-size: var(--texto-base);
   color: var(--color-texto);
-  transition: border-color 0.15s;
+  transition: border-color var(--duracion-rapida);
 }
 
 .campo__input:focus {
@@ -554,9 +663,47 @@ async function confirmarPedido() {
   border-color: var(--color-foco);
 }
 
+.campo__input--error {
+  border-color: var(--color-error);
+}
+
+.campo__input--auto {
+  background: var(--color-suave);
+  color: var(--color-texto-secundario);
+  cursor: default;
+}
+
+.campo__grupo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.campo__grupo .campo__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.campo__indicador {
+  font-size: var(--texto-xs);
+  color: var(--color-texto-secundario);
+  white-space: nowrap;
+}
+
+.campo__mensaje-error {
+  font-size: var(--texto-xs);
+  color: var(--color-error);
+}
+
+.campo__select {
+  cursor: pointer;
+}
+
 .campo__textarea {
   resize: vertical;
-  min-height: 60px;
+  min-height: 80px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 /* Cotización */
@@ -582,7 +729,7 @@ async function confirmarPedido() {
   border-radius: var(--radius-control);
   background: var(--color-superficie);
   cursor: pointer;
-  transition: border-color 0.15s;
+  transition: border-color var(--duracion-rapida);
 }
 
 .opcion-paqueteria--activa {
