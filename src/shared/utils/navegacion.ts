@@ -58,23 +58,29 @@ const REVISION_TALLERES: EnlaceNavegacion = {
   ruta: '/admin/talleres',
   activoEn: ['/admin/talleres'],
 }
+const MI_PERFIL: EnlaceNavegacion = {
+  etiqueta: 'Mi perfil',
+  ruta: '/perfil',
+  activoEn: ['/perfil'],
+}
 
 /** Enlaces del encabezado, iguales para todos. */
 export const ENLACES_PRINCIPALES: readonly EnlaceNavegacion[] = [CATALOGO, TALLERES]
 
+/** Opciones del menú de la cuenta (avatar) según el tipo de usuario. */
 /** Opciones del menú de la cuenta (avatar) según el tipo de usuario. */
 export function opcionesDeCuenta(tipo: TipoUsuario): EnlaceNavegacion[] {
   switch (tipo) {
     case 'visitante':
       return []
     case 'comprador':
-      return [MIS_COMPRAS, VENDER]
+      return [MI_PERFIL, MIS_COMPRAS, VENDER]
     case 'artesano':
-      return [MI_TALLER, MIS_COMPRAS]
+      return [MI_PERFIL, MI_TALLER, MIS_COMPRAS]
     case 'evaluador':
-      return [REVISION_TALLERES]
+      return [MI_PERFIL, REVISION_TALLERES]
     case 'admin':
-      return [ADMINISTRACION, EVALUADORES]
+      return [MI_PERFIL, ADMINISTRACION, EVALUADORES]
   }
 }
 

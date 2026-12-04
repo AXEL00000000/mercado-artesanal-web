@@ -1,7 +1,28 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { get, post } from '@/shared/api/cliente'
-import type { DatosLogin, DatosRegistro, RespuestaAuth, Usuario } from '@/shared/api/tipos'
+import { ErrorApi, get, post, put } from '@/shared/api/cliente'
+import type {
+  DatosLogin,
+  DatosRegistro,
+  RespuestaAuth,
+  RespuestaError,
+  Usuario,
+} from '@/shared/api/tipos'
+
+/** PUT /auth/perfil: el correo y el rol no se cambian aquí. */
+export interface DatosPerfil {
+  nombre: string
+  telefono: string | null
+}
+
+/** PUT /auth/password */
+export interface DatosCambioPassword {
+  actual: string
+  nueva: string
+}
+
+const URL_API = import.meta.env.VITE_API_URL.replace(/\/$/, '')
+const PASSWORD_ACTUAL_INCORRECTA = 'La contraseña actual no es correcta'
 
 const CLAVE_TOKEN = 'ma.token'
 const CLAVE_USUARIO = 'ma.usuario'
@@ -56,6 +77,41 @@ export const useSesionStore = defineStore('sesion', () => {
     return iniciar(await post<RespuestaAuth>('/auth/registro', datos))
   }
 
+  /** Guarda nombre y teléfono; el encabezado cambia solo porque lee `usuario`. */
+  async function actualizarPerfil(datos: DatosPerfil) {
+    const perfil = await put<Usuario>('/auth/perfil', datos)
+    guardar(token.value, perfil)
+    return perfil
+  }
+
+  /**
+   * No usa cliente.ts a propósito: la API responde 401 cuando la contraseña actual
+   * está mal, y cliente.ts cierra la sesión con cualquier 401.
+   */
+  async function cambiarPassword(datos: DatosCambioPassword) {
+    let respuesta: Response
+    try {
+      respuesta = await fetch(`${URL_API}/auth/password`, {
+        method: 'PUT',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token.value}`,
+        },
+        body: JSON.stringify(datos),
+      })
+    } catch {
+      throw new ErrorApi(0, 'No se pudo conectar con el servidor. Revisa tu conexión.')
+    }
+    if (respuesta.ok) return
+
+    const cuerpo = (await respuesta.json().catch(() => null)) as RespuestaError | null
+    const mensaje = cuerpo?.error ?? `Error ${respuesta.status}`
+    // Cualquier otro 401 es un token vencido o inválido: ahí sí se cierra la sesión
+    if (respuesta.status === 401 && mensaje !== PASSWORD_ACTUAL_INCORRECTA) logout()
+    throw new ErrorApi(respuesta.status, mensaje, cuerpo?.detalles ?? [])
+  }
+
   function logout() {
     guardar(null, null)
     perfilCargado.value = false
@@ -72,6 +128,8 @@ export const useSesionStore = defineStore('sesion', () => {
     login,
     registrar,
     cargarPerfil,
+    actualizarPerfil,
+    cambiarPassword,
     logout,
   }
 })
