@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { del, enviarFormulario, get, patch } from '@/shared/api/cliente'
 import type { ImagenProducto, MiProducto } from '@/shared/api/tipos'
 import BotonBase from '@/shared/components/BotonBase.vue'
@@ -30,7 +30,17 @@ const confirmandoId = ref<number | null>(null)
 const errorAccion = ref<unknown>(null)
 const aviso = ref('')
 
+watch(
+  () => props.productoId,
+  () => {
+    confirmandoId.value = null
+    errorAccion.value = null
+    aviso.value = ''
+  },
+)
+
 function seleccionarArchivo() {
+  confirmandoId.value = null
   errorAccion.value = null
   aviso.value = ''
   inputArchivo.value?.click()
@@ -52,6 +62,12 @@ async function alElegirArchivo(evento: Event) {
 
   if (!FORMATOS_PERMITIDOS.has(archivo.type)) {
     errorAccion.value = 'Formato no válido. Usa una imagen JPG, PNG o WebP.'
+    input.value = ''
+    return
+  }
+
+  if (archivo.size === 0) {
+    errorAccion.value = 'El archivo seleccionado está vacío.'
     input.value = ''
     return
   }
@@ -134,7 +150,12 @@ async function eliminarImagen(imagenId: number) {
           class="solo-lectores"
           @change="alElegirArchivo"
         />
-        <BotonBase variante="comprar" :cargando="subiendo" @click="seleccionarArchivo">
+        <BotonBase
+          variante="comprar"
+          :cargando="subiendo"
+          :disabled="procesandoId !== null || cargando"
+          @click="seleccionarArchivo"
+        >
           Subir foto
         </BotonBase>
       </div>
