@@ -105,6 +105,11 @@ const describidoPor = computed(
   outline: none;
   border-color: var(--color-foco);
 }
+/* Solo lectura (p. ej. el correo en /perfil) */
+.campo__input:read-only {
+  background: var(--color-suave);
+  color: var(--color-texto-secundario);
+}
 
 .campo__input[aria-invalid='true'] {
   border-color: var(--color-error);
