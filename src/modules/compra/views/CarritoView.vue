@@ -106,12 +106,12 @@ function vaciar() {
         </div>
 
         <div class="carrito__acciones">
-          <BotonBase variante="secundario" @click="vaciar">
-            Vaciar carrito
-          </BotonBase>
           <BotonBase variante="comprar" grande :to="{ name: 'checkout' }">
             Ir a pagar ({{ carrito.cantidadTotal }}
             {{ carrito.cantidadTotal === 1 ? 'producto' : 'productos' }})
+          </BotonBase>
+          <BotonBase variante="secundario" @click="vaciar">
+            Vaciar carrito
           </BotonBase>
         </div>
       </div>

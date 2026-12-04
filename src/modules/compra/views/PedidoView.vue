@@ -368,6 +368,9 @@ onMounted(cargar)
 
 .pedido-detalle__accion-pago {
   margin-bottom: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 /* Secciones */
