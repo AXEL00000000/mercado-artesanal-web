@@ -53,7 +53,8 @@ const describidoPor = computed(
         v-if="tipo === 'password'"
         type="button"
         class="campo__ver"
-        :aria-pressed="visible"
+        :aria-controls="id"
+        :aria-label="visible ? 'Ocultar contraseña' : 'Mostrar contraseña'"
         @click="visible = !visible"
       >
         {{ visible ? 'Ocultar' : 'Mostrar' }}
@@ -103,6 +104,11 @@ const describidoPor = computed(
 .campo__input:focus {
   outline: none;
   border-color: var(--color-foco);
+}
+/* Solo lectura (p. ej. el correo en /perfil) */
+.campo__input:read-only {
+  background: var(--color-suave);
+  color: var(--color-texto-secundario);
 }
 
 .campo__input[aria-invalid='true'] {

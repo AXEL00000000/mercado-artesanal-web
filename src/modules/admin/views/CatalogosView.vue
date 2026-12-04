@@ -7,14 +7,13 @@ import DialogoConfirmar from '@/shared/components/DialogoConfirmar.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import LayoutPanel from '@/shared/components/LayoutPanel.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
+import PanelLateral from '@/shared/components/PanelLateral.vue'
 import SelectorDesplegable, {
   type OpcionSelector,
 } from '../../catalogo/components/SelectorDesplegable.vue'
+import { usePestanasAdmin } from '../pestanas'
 
-const pestanasAdmin = [
-  { etiqueta: 'Talleres', to: { name: 'admin-talleres' } },
-  { etiqueta: 'Catálogos', to: { name: 'admin-catalogos' } },
-]
+const pestanasAdmin = usePestanasAdmin()
 
 const REGIONES_OAXACA = [
   'Cañada',
@@ -37,21 +36,23 @@ const seccionActiva = ref<SeccionActiva>('categorias')
 const cargando = ref(true)
 const error = ref<unknown>(null)
 const accionError = ref<unknown>(null)
+const errorFormulario = ref<unknown>(null)
 const mensajeExito = ref<string | null>(null)
 
 // Datos
 const categorias = ref<Categoria[]>([])
 const comunidades = ref<Comunidad[]>([])
 
-// Modal / Formulario Categoría
+// Panel lateral Categoría
+const formCatRef = ref<HTMLFormElement | null>(null)
 const editandoCategoria = ref<Categoria | null>(null)
 const mostrandoFormCat = ref(false)
 const formCatNombre = ref('')
-const formCatSlug = ref('')
 const formCatDesc = ref('')
 const guardandoCat = ref(false)
 
-// Modal / Formulario Comunidad
+// Panel lateral Comunidad
+const formComRef = ref<HTMLFormElement | null>(null)
 const editandoComunidad = ref<Comunidad | null>(null)
 const mostrandoFormCom = ref(false)
 const formComNombre = ref('')
@@ -98,39 +99,38 @@ function mostrarAviso(mensaje: string) {
 function abrirNuevaCategoria() {
   editandoCategoria.value = null
   formCatNombre.value = ''
-  formCatSlug.value = ''
   formCatDesc.value = ''
-  accionError.value = null
+  errorFormulario.value = null
   mostrandoFormCat.value = true
 }
 
 function abrirEditarCategoria(cat: Categoria) {
   editandoCategoria.value = cat
   formCatNombre.value = cat.nombre
-  formCatSlug.value = cat.slug
   formCatDesc.value = cat.descripcion ?? ''
-  accionError.value = null
+  errorFormulario.value = null
   mostrandoFormCat.value = true
 }
 
 function cerrarFormCat() {
   mostrandoFormCat.value = false
   editandoCategoria.value = null
-  accionError.value = null
+  errorFormulario.value = null
+}
+
+function enviarFormularioCat() {
+  formCatRef.value?.requestSubmit()
 }
 
 async function guardarCategoria() {
-  if (!formCatNombre.value.trim()) return
+  if (guardandoCat.value || !formCatNombre.value.trim()) return
   guardandoCat.value = true
-  accionError.value = null
+  errorFormulario.value = null
 
   try {
-    const cuerpo: { nombre: string; slug?: string; descripcion?: string } = {
+    const cuerpo: { nombre: string; descripcion: string | null } = {
       nombre: formCatNombre.value.trim(),
-      descripcion: formCatDesc.value.trim() || undefined,
-    }
-    if (formCatSlug.value.trim()) {
-      cuerpo.slug = formCatSlug.value.trim()
+      descripcion: formCatDesc.value.trim() || null,
     }
 
     if (editandoCategoria.value) {
@@ -144,7 +144,7 @@ async function guardarCategoria() {
     cerrarFormCat()
     await cargarDatos()
   } catch (err) {
-    accionError.value = err
+    errorFormulario.value = err
   } finally {
     guardandoCat.value = false
   }
@@ -157,7 +157,7 @@ function abrirNuevaComunidad() {
   formComMunicipio.value = ''
   formComDistrito.value = ''
   formComRegion.value = REGIONES_OAXACA[7]
-  accionError.value = null
+  errorFormulario.value = null
   mostrandoFormCom.value = true
 }
 
@@ -167,20 +167,24 @@ function abrirEditarComunidad(com: Comunidad) {
   formComMunicipio.value = com.municipio
   formComDistrito.value = com.distrito ?? ''
   formComRegion.value = com.region
-  accionError.value = null
+  errorFormulario.value = null
   mostrandoFormCom.value = true
 }
 
 function cerrarFormCom() {
   mostrandoFormCom.value = false
   editandoComunidad.value = null
-  accionError.value = null
+  errorFormulario.value = null
+}
+
+function enviarFormularioCom() {
+  formComRef.value?.requestSubmit()
 }
 
 async function guardarComunidad() {
-  if (!formComNombre.value.trim() || !formComMunicipio.value.trim()) return
+  if (guardandoCom.value || !formComNombre.value.trim() || !formComMunicipio.value.trim()) return
   guardandoCom.value = true
-  accionError.value = null
+  errorFormulario.value = null
 
   try {
     const cuerpo = {
@@ -201,7 +205,7 @@ async function guardarComunidad() {
     cerrarFormCom()
     await cargarDatos()
   } catch (err) {
-    accionError.value = err
+    errorFormulario.value = err
   } finally {
     guardandoCom.value = false
   }
@@ -309,63 +313,6 @@ onMounted(() => {
         </BotonBase>
       </div>
 
-      <!-- Formulario emergente / inline -->
-      <div v-if="mostrandoFormCat" class="admin-formulario">
-        <h3 class="admin-formulario__titulo">
-          {{
-            editandoCategoria
-              ? `Editar categoría: ${editandoCategoria.nombre}`
-              : 'Nueva categoría'
-          }}
-        </h3>
-        <form class="admin-formulario__grid" @submit.prevent="guardarCategoria">
-          <div class="admin-formulario__campo">
-            <label for="cat-nombre" class="admin-formulario__label">Nombre *</label>
-            <input
-              id="cat-nombre"
-              v-model="formCatNombre"
-              type="text"
-              required
-              placeholder="Ej. Alfarería y cerámica"
-              class="admin-formulario__input"
-            />
-          </div>
-
-          <div class="admin-formulario__campo">
-            <label for="cat-slug" class="admin-formulario__label">
-              Slug (opcional, se autogenera del nombre)
-            </label>
-            <input
-              id="cat-slug"
-              v-model="formCatSlug"
-              type="text"
-              placeholder="Ej. alfareria-y-ceramica"
-              class="admin-formulario__input"
-            />
-          </div>
-
-          <div class="admin-formulario__campo admin-formulario__campo--full">
-            <label for="cat-desc" class="admin-formulario__label">Descripción</label>
-            <textarea
-              id="cat-desc"
-              v-model="formCatDesc"
-              rows="3"
-              placeholder="Descripción de la rama artesanal..."
-              class="admin-formulario__textarea"
-            />
-          </div>
-
-          <div class="admin-formulario__acciones">
-            <BotonBase variante="comprar" type="submit" :cargando="guardandoCat">
-              Guardar categoría
-            </BotonBase>
-            <BotonBase variante="secundario" type="button" @click="cerrarFormCat">
-              Cancelar
-            </BotonBase>
-          </div>
-        </form>
-      </div>
-
       <!-- Tabla de categorías -->
       <div class="admin-tabla-contenedor">
         <table class="admin-tabla">
@@ -413,73 +360,6 @@ onMounted(() => {
         </BotonBase>
       </div>
 
-      <!-- Formulario emergente / inline -->
-      <div v-if="mostrandoFormCom" class="admin-formulario">
-        <h3 class="admin-formulario__titulo">
-          {{
-            editandoComunidad
-              ? `Editar comunidad: ${editandoComunidad.nombre}`
-              : 'Nueva comunidad'
-          }}
-        </h3>
-        <form class="admin-formulario__grid" @submit.prevent="guardarComunidad">
-          <div class="admin-formulario__campo">
-            <label for="com-nombre" class="admin-formulario__label">Nombre de localidad *</label>
-            <input
-              id="com-nombre"
-              v-model="formComNombre"
-              type="text"
-              required
-              placeholder="Ej. San Bartolo Coyotepec"
-              class="admin-formulario__input"
-            />
-          </div>
-
-          <div class="admin-formulario__campo">
-            <label for="com-municipio" class="admin-formulario__label">Municipio *</label>
-            <input
-              id="com-municipio"
-              v-model="formComMunicipio"
-              type="text"
-              required
-              placeholder="Ej. San Bartolo Coyotepec"
-              class="admin-formulario__input"
-            />
-          </div>
-
-          <div class="admin-formulario__campo">
-            <label for="com-distrito" class="admin-formulario__label">Distrito (opcional)</label>
-            <input
-              id="com-distrito"
-              v-model="formComDistrito"
-              type="text"
-              placeholder="Ej. Centro"
-              class="admin-formulario__input"
-            />
-          </div>
-
-          <div class="admin-formulario__campo">
-            <label class="admin-formulario__label">Región *</label>
-            <SelectorDesplegable
-              id="com-region"
-              :model-value="formComRegion ?? ''"
-              :opciones="opcionesRegion"
-              placeholder="Seleccionar región..."
-              @change="(val) => (formComRegion = String(val))"
-            />
-          </div>
-
-          <div class="admin-formulario__acciones admin-formulario__campo--full">
-            <BotonBase variante="comprar" type="submit" :cargando="guardandoCom">
-              Guardar comunidad
-            </BotonBase>
-            <BotonBase variante="secundario" type="button" @click="cerrarFormCom">
-              Cancelar
-            </BotonBase>
-          </div>
-        </form>
-      </div>
-
       <!-- Tabla de comunidades -->
       <div class="admin-tabla-contenedor">
         <table class="admin-tabla">
@@ -521,6 +401,127 @@ onMounted(() => {
         </table>
       </div>
     </section>
+
+    <!-- Panel lateral: Categoría -->
+    <PanelLateral
+      v-model:abierto="mostrandoFormCat"
+      :titulo="editandoCategoria ? 'Editar categoría' : 'Nueva categoría'"
+      :descripcion="
+        editandoCategoria
+          ? `Actualiza los datos de ${editandoCategoria.nombre}.`
+          : 'Completa los datos para dar de alta una rama artesanal.'
+      "
+      :bloqueado="guardandoCat"
+      @cerrar="cerrarFormCat"
+    >
+      <form ref="formCatRef" class="admin-formulario-panel" @submit.prevent="guardarCategoria">
+        <div class="admin-formulario__campo">
+          <label for="cat-nombre" class="admin-formulario__label">Nombre *</label>
+          <input
+            id="cat-nombre"
+            v-model="formCatNombre"
+            type="text"
+            required
+            placeholder="Ej. Alfarería y cerámica"
+            class="admin-formulario__input"
+          />
+        </div>
+
+        <div class="admin-formulario__campo">
+          <label for="cat-desc" class="admin-formulario__label">Descripción</label>
+          <textarea
+            id="cat-desc"
+            v-model="formCatDesc"
+            rows="3"
+            placeholder="Descripción de la rama artesanal..."
+            class="admin-formulario__textarea"
+          />
+        </div>
+
+        <MensajeError v-if="errorFormulario" :error="errorFormulario" />
+      </form>
+
+      <template #pie>
+        <BotonBase variante="secundario" :disabled="guardandoCat" @click="cerrarFormCat">
+          Cancelar
+        </BotonBase>
+        <BotonBase variante="comprar" :cargando="guardandoCat" @click="enviarFormularioCat">
+          {{ editandoCategoria ? 'Guardar cambios' : 'Crear categoría' }}
+        </BotonBase>
+      </template>
+    </PanelLateral>
+
+    <!-- Panel lateral: Comunidad -->
+    <PanelLateral
+      v-model:abierto="mostrandoFormCom"
+      :titulo="editandoComunidad ? 'Editar comunidad' : 'Nueva comunidad'"
+      :descripcion="
+        editandoComunidad
+          ? `Actualiza los datos de ${editandoComunidad.nombre}.`
+          : 'Completa los datos para dar de alta una comunidad de Oaxaca.'
+      "
+      :bloqueado="guardandoCom"
+      @cerrar="cerrarFormCom"
+    >
+      <form ref="formComRef" class="admin-formulario-panel" @submit.prevent="guardarComunidad">
+        <div class="admin-formulario__campo">
+          <label for="com-nombre" class="admin-formulario__label">Nombre de localidad *</label>
+          <input
+            id="com-nombre"
+            v-model="formComNombre"
+            type="text"
+            required
+            placeholder="Ej. San Bartolo Coyotepec"
+            class="admin-formulario__input"
+          />
+        </div>
+
+        <div class="admin-formulario__campo">
+          <label for="com-municipio" class="admin-formulario__label">Municipio *</label>
+          <input
+            id="com-municipio"
+            v-model="formComMunicipio"
+            type="text"
+            required
+            placeholder="Ej. San Bartolo Coyotepec"
+            class="admin-formulario__input"
+          />
+        </div>
+
+        <div class="admin-formulario__campo">
+          <label class="admin-formulario__label">Región *</label>
+          <SelectorDesplegable
+            id="com-region"
+            :model-value="formComRegion ?? ''"
+            :opciones="opcionesRegion"
+            placeholder="Seleccionar región..."
+            @change="(val) => (formComRegion = String(val))"
+          />
+        </div>
+
+        <div class="admin-formulario__campo">
+          <label for="com-distrito" class="admin-formulario__label">Distrito (opcional)</label>
+          <input
+            id="com-distrito"
+            v-model="formComDistrito"
+            type="text"
+            placeholder="Ej. Centro"
+            class="admin-formulario__input"
+          />
+        </div>
+
+        <MensajeError v-if="errorFormulario" :error="errorFormulario" />
+      </form>
+
+      <template #pie>
+        <BotonBase variante="secundario" :disabled="guardandoCom" @click="cerrarFormCom">
+          Cancelar
+        </BotonBase>
+        <BotonBase variante="comprar" :cargando="guardandoCom" @click="enviarFormularioCom">
+          {{ editandoComunidad ? 'Guardar cambios' : 'Crear comunidad' }}
+        </BotonBase>
+      </template>
+    </PanelLateral>
 
     <!-- Diálogo accesible de confirmación de eliminación -->
     <DialogoConfirmar
@@ -607,28 +608,11 @@ onMounted(() => {
   color: var(--color-texto);
 }
 
-/* Formulario */
-.admin-formulario {
-  padding: var(--space-5);
-  border-radius: var(--radius-control);
-  background: var(--color-superficie);
-  border: 1px solid var(--color-linea);
-}
-
-.admin-formulario__titulo {
-  font-size: var(--texto-lg);
-  margin-bottom: var(--space-4);
-  color: var(--color-texto);
-}
-
-.admin-formulario__grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+/* Formulario en PanelLateral */
+.admin-formulario-panel {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
-}
-
-.admin-formulario__campo--full {
-  grid-column: 1 / -1;
 }
 
 .admin-formulario__campo {
@@ -649,7 +633,7 @@ onMounted(() => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-linea);
   border-radius: var(--radius-control);
-  background: var(--color-fondo);
+  background: var(--color-superficie);
   color: var(--color-texto);
   font-family: var(--font-texto);
   font-size: var(--texto-sm);
@@ -664,12 +648,6 @@ onMounted(() => {
 .admin-formulario__textarea {
   min-height: 80px;
   resize: vertical;
-}
-
-.admin-formulario__acciones {
-  display: flex;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
 }
 
 /* Tabla */
@@ -753,11 +731,5 @@ onMounted(() => {
 
 .admin-tabla__btn-accion--peligro {
   color: var(--color-error);
-}
-
-@media (max-width: 40rem) {
-  .admin-formulario__grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

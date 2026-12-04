@@ -13,6 +13,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./views/RegistroView.vue'),
     meta: { titulo: 'Crear cuenta' },
   },
+  {
+    path: '/perfil',
+    name: 'perfil',
+    component: () => import('./views/PerfilView.vue'),
+    meta: { requiereSesion: true, titulo: 'Mi perfil' },
+  },
 ]
 
 export default routes

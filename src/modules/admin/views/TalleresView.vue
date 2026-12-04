@@ -7,11 +7,10 @@ import DialogoConfirmar from '@/shared/components/DialogoConfirmar.vue'
 import EstadoCarga from '@/shared/components/EstadoCarga.vue'
 import LayoutPanel from '@/shared/components/LayoutPanel.vue'
 import MensajeError from '@/shared/components/MensajeError.vue'
+import { formatearFecha } from '@/shared/utils/formato'
+import { usePestanasAdmin } from '../pestanas'
 
-const pestanasAdmin = [
-  { etiqueta: 'Talleres', to: { name: 'admin-talleres' } },
-  { etiqueta: 'Catálogos', to: { name: 'admin-catalogos' } },
-]
+const pestanasAdmin = usePestanasAdmin()
 
 const cargando = ref(true)
 const error = ref<unknown>(null)
@@ -227,6 +226,16 @@ onMounted(() => {
               <span class="taller-card__motivo-titulo">Motivo de rechazo actual:</span>
               <p>{{ taller.motivo_rechazo }}</p>
             </div>
+
+            <p
+              v-if="taller.estado_verificacion !== 'pendiente' && taller.revisor && taller.revisado_en"
+              class="taller-card__revisor"
+            >
+              Revisado por <strong>{{ taller.revisor.nombre }}</strong> el
+              <time :datetime="taller.revisado_en">
+                {{ formatearFecha(taller.revisado_en) }}
+              </time>
+            </p>
 
             <div class="taller-card__contacto">
               <span v-if="taller.artesano.email">
@@ -496,6 +505,12 @@ onMounted(() => {
   color: var(--color-error);
   display: block;
   margin-bottom: var(--space-1);
+}
+
+.taller-card__revisor {
+  margin-top: var(--space-2);
+  font-size: var(--texto-xs);
+  color: var(--color-texto-secundario);
 }
 
 .taller-card__contacto {
