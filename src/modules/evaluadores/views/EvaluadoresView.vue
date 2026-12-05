@@ -50,6 +50,7 @@ function solicitarCambio(usuario: UsuarioAdmin, rol: RolAsignable) {
 
 function cancelarCambio() {
   cambioPendiente.value = null
+  accionError.value = null
 }
 
 async function confirmarCambio() {
@@ -65,13 +66,14 @@ async function confirmarCambio() {
         ? `${usuario.nombre} ahora es evaluador.`
         : `${usuario.nombre} ya no es evaluador.`,
     )
+    cambioPendiente.value = null
     // Ambas listas cambian: el usuario pasa de una a la otra
     await Promise.all([evaluadores.cargar(), candidatos.cargar()])
   } catch (err) {
+    // El diálogo sigue abierto y muestra el error de la API
     accionError.value = err
   } finally {
     guardando.value = false
-    cambioPendiente.value = null
   }
 }
 
@@ -92,8 +94,6 @@ onBeforeUnmount(() => clearTimeout(temporizadorAviso))
     <div v-if="mensajeExito" class="evaluadores__aviso" role="status">
       {{ mensajeExito }}
     </div>
-
-    <MensajeError v-if="accionError" :error="accionError" class="evaluadores__error" />
 
     <!-- Evaluadores actuales -->
     <section class="evaluadores__seccion" aria-labelledby="titulo-evaluadores">
@@ -233,7 +233,12 @@ onBeforeUnmount(() => clearTimeout(temporizadorAviso))
                 </time>
               </td>
               <td class="tabla__acciones">
-                <BotonBase @click="solicitarCambio(usuario, 'evaluador')">Hacer evaluador</BotonBase>
+                <BotonBase
+                  :disabled="usuario.tiene_taller"
+                  @click="solicitarCambio(usuario, 'evaluador')"
+                >
+                  {{ usuario.tiene_taller ? 'Tiene taller' : 'Hacer evaluador' }}
+                </BotonBase>
               </td>
             </tr>
           </tbody>
@@ -246,17 +251,21 @@ onBeforeUnmount(() => clearTimeout(temporizadorAviso))
       :titulo="
         cambioPendiente?.rol === 'evaluador' ? '¿Hacer evaluador?' : '¿Quitar el rol de evaluador?'
       "
-      :mensaje="
-        cambioPendiente?.rol === 'evaluador'
-          ? `${cambioPendiente.usuario.nombre} podrá aprobar y rechazar talleres en Revisión de talleres.`
-          : `${cambioPendiente?.usuario.nombre} dejará de poder aprobar y rechazar talleres de inmediato.`
-      "
       :texto-confirmar="cambioPendiente?.rol === 'evaluador' ? 'Hacer evaluador' : 'Quitar rol'"
       :peligroso="cambioPendiente?.rol === 'usuario'"
       :cargando="guardando"
       @confirmar="confirmarCambio"
       @cancelar="cancelarCambio"
-    />
+    >
+      <p>
+        {{
+          cambioPendiente?.rol === 'evaluador'
+            ? `${cambioPendiente.usuario.nombre} podrá aprobar y rechazar talleres en Revisión de talleres.`
+            : `${cambioPendiente?.usuario.nombre} dejará de poder aprobar y rechazar talleres de inmediato.`
+        }}
+      </p>
+      <MensajeError v-if="accionError" :error="accionError" class="evaluadores__error" />
+    </DialogoConfirmar>
 
     <PanelRevisiones v-model:abierto="panelAbierto" :evaluador="evaluadorSeleccionado" />
   </LayoutPanel>
@@ -275,7 +284,7 @@ onBeforeUnmount(() => clearTimeout(temporizadorAviso))
 }
 
 .evaluadores__error {
-  margin-bottom: var(--space-4);
+  margin-top: var(--space-3);
 }
 
 .evaluadores__seccion {

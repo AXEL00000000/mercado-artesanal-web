@@ -223,6 +223,7 @@ export interface UsuarioAdmin {
   email: string
   rol: Rol
   created_at: string
+  tiene_taller: boolean
 }
 
 /**
