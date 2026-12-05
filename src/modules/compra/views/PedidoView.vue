@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, post, ErrorApi } from '@/shared/api/cliente'
 import { formatearPrecio } from '@/shared/utils/formato'
@@ -53,6 +53,9 @@ interface Pedido {
   updated_at: string
 }
 
+const INTERVALO_CONFIRMACION_MS = 3000
+const LIMITE_CONFIRMACION_MS = 30000
+
 const props = defineProps<{ id: string }>()
 const route = useRoute()
 const carrito = useCarritoStore()
@@ -62,12 +65,20 @@ const error = ref<unknown>(null)
 const pedido = ref<Pedido | null>(null)
 const pagando = ref(false)
 const errorPago = ref<unknown>(null)
+const confirmandoPago = ref(false)
+const confirmacionAgotada = ref(false)
+let intervaloConfirmacion: ReturnType<typeof setInterval> | undefined
+let consultandoPedido = false
 
 const pagoQuery = computed(() => {
   const valor = route.query.pago
   if (valor === 'aprobado' || valor === 'rechazado' || valor === 'pendiente') return valor
   return null
 })
+
+const esperandoConfirmacion = computed(
+  () => pagoQuery.value === 'aprobado' && pedido.value?.estado === 'pendiente_pago',
+)
 
 const etiquetaEstado: Record<string, string> = {
   pendiente_pago: 'Pendiente de pago',
@@ -119,11 +130,63 @@ function formatearFecha(iso: string): string {
   })
 }
 
+async function sincronizarPago() {
+  try {
+    await post<RespuestaPago>(`/pedidos/${props.id}/pago`)
+  } catch {
+    // Ignora el error de sincronización.
+  }
+}
+
+function detenerConfirmacion() {
+  if (intervaloConfirmacion !== undefined) {
+    clearInterval(intervaloConfirmacion)
+    intervaloConfirmacion = undefined
+  }
+  confirmandoPago.value = false
+}
+
+function iniciarConfirmacion() {
+  if (intervaloConfirmacion !== undefined || !esperandoConfirmacion.value) return
+
+  confirmandoPago.value = true
+  confirmacionAgotada.value = false
+  const inicio = Date.now()
+
+  async function verificar() {
+    if (consultandoPedido) return
+    consultandoPedido = true
+
+    try {
+      await sincronizarPago()
+      pedido.value = await get<Pedido>(`/pedidos/${props.id}`)
+    } catch {
+      // Permite reintentar en el siguiente intervalo.
+    } finally {
+      consultandoPedido = false
+    }
+
+    if (intervaloConfirmacion === undefined) return
+    if (pedido.value?.estado !== 'pendiente_pago') {
+      detenerConfirmacion()
+      return
+    }
+    if (Date.now() - inicio >= LIMITE_CONFIRMACION_MS) {
+      detenerConfirmacion()
+      confirmacionAgotada.value = true
+    }
+  }
+
+  intervaloConfirmacion = setInterval(verificar, INTERVALO_CONFIRMACION_MS)
+  void verificar()
+}
+
 async function cargar() {
   cargando.value = true
   error.value = null
   try {
     pedido.value = await get<Pedido>(`/pedidos/${props.id}`)
+    iniciarConfirmacion()
     if (pagoQuery.value) {
       carrito.vaciar()
     }
@@ -152,6 +215,7 @@ async function reintentarPago() {
 }
 
 onMounted(cargar)
+onBeforeUnmount(detenerConfirmacion)
 </script>
 
 <template>
@@ -161,7 +225,7 @@ onMounted(cargar)
 
     <template v-else-if="pedido">
       <!-- Banner de regreso de Mercado Pago -->
-      <div v-if="pagoQuery === 'aprobado'" class="banner banner--exito">
+      <div v-if="pagoQuery === 'aprobado' && !esperandoConfirmacion" class="banner banner--exito">
         Tu pago fue aprobado. Gracias por tu compra.
       </div>
       <div v-else-if="pagoQuery === 'rechazado'" class="banner banner--error">
@@ -188,10 +252,20 @@ onMounted(cargar)
 
       <!-- Reintentar pago -->
       <div v-if="pedido.estado === 'pendiente_pago'" class="pedido-detalle__accion-pago">
-        <MensajeError v-if="errorPago" :error="errorPago" />
-        <BotonBase variante="comprar" :cargando="pagando" @click="reintentarPago">
-          Reintentar pago
-        </BotonBase>
+        <EstadoCarga v-if="confirmandoPago" texto="Estamos confirmando tu pago…" />
+        <div
+          v-else-if="confirmacionAgotada"
+          class="banner banner--pendiente banner--sin-margen"
+          role="status"
+        >
+          Tu pago se está procesando. Recarga la página en unos minutos.
+        </div>
+        <template v-else>
+          <MensajeError v-if="errorPago" :error="errorPago" />
+          <BotonBase variante="comprar" :cargando="pagando" @click="reintentarPago">
+            Reintentar pago
+          </BotonBase>
+        </template>
       </div>
 
       <!-- Taller -->
@@ -312,6 +386,10 @@ onMounted(cargar)
 .banner--pendiente {
   background: var(--color-etiqueta-fondo);
   color: var(--color-etiqueta-texto);
+}
+
+.banner--sin-margen {
+  margin-bottom: 0;
 }
 
 /* Cabecera */
